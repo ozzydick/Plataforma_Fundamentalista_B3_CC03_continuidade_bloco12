@@ -1,0 +1,825 @@
+/**
+ * @license
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+import {
+  ComposicaoCapitalDfpCvm,
+  DemonstrativoCompanhiaDfpCvm,
+  LinhaContaDfpCvm,
+  ResultadoParseCvmDfp,
+  ValorNormalizadoAuditavel
+} from './types';
+import {
+  normalizarCnpj,
+  normalizarDataPublica,
+  normalizarValorMonetarioCvm,
+  parseNumeroPublico
+} from './normalizador';
+import { iterarLinhasTextoIncremental } from './zipExtractor';
+
+/**
+ * Divide linha CSV separada por ';' respeitando aspas duplas
+ */
+export function splitCsvLineSemicolon(line: string): string[] {
+  const result: string[] = [];
+  let current = '';
+  let inQuotes = false;
+  const clean = line.endsWith('\r') ? line.slice(0, -1) : line;
+
+  for (let i = 0; i < clean.length; i++) {
+    const ch = clean[i];
+    if (ch === '"') {
+      if (inQuotes && clean[i + 1] === '"') {
+        current += '"';
+        i++;
+      } else {
+        inQuotes = !inQuotes;
+      }
+    } else if (ch === ';' && !inQuotes) {
+      result.push(current.trim());
+      current = '';
+    } else {
+      current += ch;
+    }
+  }
+  result.push(current.trim());
+  return result;
+}
+
+/**
+ * Determina se uma conta da DRE/BPP representa um valor unitário por ação (LPA, VPA, dividendo por ação)
+ * que NÃO pode ser multiplicado por 1.000 mesmo quando ESCALA_MOEDA === 'MIL'
+ */
+export function detectarContaValorPorAcao(
+  cdConta: string,
+  dsConta: string,
+  escalaMoeda: string
+): boolean {
+  const codigo = (cdConta || '').trim();
+  const desc = (dsConta || '').toLowerCase().trim();
+  const escala = (escalaMoeda || '').toUpperCase().trim();
+
+  if (codigo.startsWith('3.99')) return true;
+  if (
+    desc.includes('por ação') ||
+    desc.includes('por acao') ||
+    desc.includes('lucro básico por') ||
+    desc.includes('lucro diluído por') ||
+    desc.includes('lucro liquido por acao') ||
+    desc.includes('lucro líquido por ação') ||
+    desc.includes('valor patrimonial por ação') ||
+    desc.includes('valor patrimonial por acao')
+  ) {
+    return true;
+  }
+  if (escala === 'UNIDADE' && codigo.startsWith('3.99')) {
+    return true;
+  }
+  return false;
+}
+
+/**
+ * Identifica se o arquivo ou GRUPO_DFP pertence a demonstração CONSOLIDADA ou INDIVIDUAL
+ */
+export function classificarTipoDemonstracaoDfp(
+  nomeArquivo: string,
+  grupoDfp: string
+): 'CONSOLIDADO' | 'INDIVIDUAL' {
+  const arq = (nomeArquivo || '').toLowerCase();
+  const grp = (grupoDfp || '').toLowerCase();
+  if (arq.includes('_con') || grp.includes('consolidado')) {
+    return 'CONSOLIDADO';
+  }
+  return 'INDIVIDUAL';
+}
+
+function criarValorAuditavelAusente(
+  campo: string,
+  unidadeNormalizada: 'R$' | 'R$/ACAO',
+  fonte: string,
+  dataReferencia: string,
+  motivo = 'Conta contábil não localizada ou não aplicável no demonstrativo CVM DFP; preservado null.'
+): ValorNormalizadoAuditavel<number | null> {
+  return {
+    campo,
+    valorOriginal: null,
+    unidadeOriginal: 'DESCONHECIDA',
+    valorNormalizado: null,
+    unidadeNormalizada,
+    fonte,
+    arquivoOrigem: fonte,
+    dataReferencia,
+    dataEntrega: null,
+    dataProcessamento: new Date().toISOString(),
+    metodologia: motivo,
+    registroValidacao: 'VALIDADO_AUSENTE_NULL: Conta não localizada; preservado null.'
+  };
+}
+
+/**
+ * Localiza uma conta validando conjuntamente CD_CONTA, DS_CONTA e o contexto do demonstrativo (BPA, BPP, DRE, DFC)
+ */
+function localizarContaValidada(
+  contas: LinhaContaDfpCvm[],
+  regras: Array<{
+    contextoGrupo: 'BPA' | 'BPP' | 'DRE' | 'DFC' | 'DMPL';
+    codigosExatos?: string[];
+    prefixosCodigo?: string[];
+    palavrasChaveDescricao: string[];
+    excluirPalavrasDescricao?: string[];
+    exigeValorPorAcao?: boolean;
+  }>
+): LinhaContaDfpCvm | null {
+  for (const regra of regras) {
+    for (const c of contas) {
+      const grpUpper = (c.grupoDfp || '').toUpperCase();
+      const contextoOk =
+        (regra.contextoGrupo === 'BPA' && (grpUpper.includes('BPA') || grpUpper.includes('ATIVO'))) ||
+        (regra.contextoGrupo === 'BPP' && (grpUpper.includes('BPP') || grpUpper.includes('PASSIVO'))) ||
+        (regra.contextoGrupo === 'DRE' && (grpUpper.includes('DRE') || grpUpper.includes('RESULTADO'))) ||
+        (regra.contextoGrupo === 'DFC' && (grpUpper.includes('DFC') || grpUpper.includes('FLUXO DE CAIXA'))) ||
+        (regra.contextoGrupo === 'DMPL' && (grpUpper.includes('DMPL') || grpUpper.includes('MUTAÇÕES')));
+
+      if (!contextoOk) continue;
+
+      if (regra.exigeValorPorAcao !== undefined && c.ehValorPorAcao !== regra.exigeValorPorAcao) {
+        continue;
+      }
+
+      const codigo = c.cdConta.trim();
+      const codigoOk =
+        (regra.codigosExatos && regra.codigosExatos.includes(codigo)) ||
+        (regra.prefixosCodigo && regra.prefixosCodigo.some((pref) => codigo.startsWith(pref)));
+
+      if (!codigoOk) continue;
+
+      const descLower = c.dsConta
+        .toLowerCase()
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '');
+
+      if (regra.excluirPalavrasDescricao) {
+        const temExcluida = regra.excluirPalavrasDescricao.some((ex) => {
+          const exNorm = ex.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+          return descLower.includes(exNorm);
+        });
+        if (temExcluida) continue;
+      }
+
+      const descOk = regra.palavrasChaveDescricao.some((kw) => {
+        const kwNorm = kw.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+        return descLower.includes(kwNorm);
+      });
+
+      if (descOk && c.vlContaOriginal !== null) {
+        return c;
+      }
+    }
+  }
+  return null;
+}
+
+/**
+ * Extrai indicadores fundamentalistas auditáveis de uma companhia a partir das contas DFP selecionadas
+ */
+function extrairIndicadoresCompanhiaDfp(
+  contasConsolidado: LinhaContaDfpCvm[],
+  contasIndividual: LinhaContaDfpCvm[],
+  dtRefer: string,
+  versao: number
+): {
+  tipoPreferencial: 'CONSOLIDADO' | 'INDIVIDUAL';
+  indicadores: DemonstrativoCompanhiaDfpCvm['indicadoresExtraidos'];
+  avisos: string[];
+} {
+  const temConsolidado = contasConsolidado.length > 0;
+  const contasBase = temConsolidado ? contasConsolidado : contasIndividual;
+  const tipoPreferencial: 'CONSOLIDADO' | 'INDIVIDUAL' = temConsolidado ? 'CONSOLIDADO' : 'INDIVIDUAL';
+  const fonteLabel = `CVM DFP (${tipoPreferencial} v${versao})`;
+  const avisos: string[] = [];
+
+  if (!temConsolidado && contasIndividual.length > 0) {
+    avisos.push('Demonstração Consolidada ausente; utilizando Demonstração Individual explícita.');
+  }
+
+  const converterConta = (
+    campo: string,
+    conta: LinhaContaDfpCvm | null,
+    ehPorAcao = false
+  ): ValorNormalizadoAuditavel<number | null> => {
+    if (!conta || conta.vlContaOriginal === null) {
+      return criarValorAuditavelAusente(
+        campo,
+        ehPorAcao ? 'R$/ACAO' : 'R$',
+        fonteLabel,
+        dtRefer
+      );
+    }
+    return normalizarValorMonetarioCvm({
+      campo,
+      valorOriginal: conta.vlContaOriginal,
+      escalaMoeda: conta.escalaMoeda,
+      ehValorPorAcao: ehPorAcao || conta.ehValorPorAcao,
+      fonte: `${fonteLabel} [${conta.cdConta} - ${conta.dsConta}]`,
+      arquivoOrigem: conta.arquivoOrigem || fonteLabel,
+      dataReferencia: conta.dtFimExerc || dtRefer
+    });
+  };
+
+  const contaReceita = localizarContaValidada(contasBase, [
+    {
+      contextoGrupo: 'DRE',
+      codigosExatos: ['3.01'],
+      palavrasChaveDescricao: [
+        'receita de venda',
+        'receitas da intermediacao financeira',
+        'receitas de intermediacao financeira',
+        'receita liquida',
+        'receitas operacionais'
+      ]
+    }
+  ]);
+
+  const contaLucroBruto = localizarContaValidada(contasBase, [
+    {
+      contextoGrupo: 'DRE',
+      codigosExatos: ['3.03'],
+      palavrasChaveDescricao: ['resultado bruto', 'lucro bruto']
+    }
+  ]);
+
+  const contaEbit = localizarContaValidada(contasBase, [
+    {
+      contextoGrupo: 'DRE',
+      codigosExatos: ['3.05'],
+      palavrasChaveDescricao: [
+        'resultado antes do resultado financeiro',
+        'resultado operacional',
+        'outras receitas e despesas operacionais'
+      ]
+    }
+  ]);
+
+  const contaLucroLiquido = localizarContaValidada(contasBase, [
+    {
+      contextoGrupo: 'DRE',
+      codigosExatos: ['3.11.01', '3.11', '3.09', '3.13'],
+      palavrasChaveDescricao: [
+        'atribuido aos socios da empresa controladora',
+        'lucro/prejuizo consolidado do periodo',
+        'lucro ou prejuizo liquido consolidado',
+        'lucro/prejuizo do periodo',
+        'lucro liquido do periodo'
+      ],
+      exigeValorPorAcao: false
+    }
+  ]);
+
+  const contaAtivoTotal = localizarContaValidada(contasBase, [
+    {
+      contextoGrupo: 'BPA',
+      codigosExatos: ['1'],
+      palavrasChaveDescricao: ['ativo total']
+    }
+  ]);
+
+  const contaPatrimonioLiquido = localizarContaValidada(contasBase, [
+    {
+      contextoGrupo: 'BPP',
+      codigosExatos: ['2.03', '2.07', '2.08'],
+      palavrasChaveDescricao: ['patrimonio liquido']
+    }
+  ]);
+
+  const contaCaixa = localizarContaValidada(contasBase, [
+    {
+      contextoGrupo: 'BPA',
+      codigosExatos: ['1.01.01'],
+      palavrasChaveDescricao: ['caixa e equivalentes de caixa', 'disponibilidades']
+    }
+  ]);
+
+  const contaDivCurto = localizarContaValidada(contasBase, [
+    {
+      contextoGrupo: 'BPP',
+      codigosExatos: ['2.01.04'],
+      palavrasChaveDescricao: ['emprestimos e financiamentos']
+    }
+  ]);
+  const contaDivLongo = localizarContaValidada(contasBase, [
+    {
+      contextoGrupo: 'BPP',
+      codigosExatos: ['2.02.01'],
+      palavrasChaveDescricao: ['emprestimos e financiamentos']
+    }
+  ]);
+
+  const receitaLiquida = converterConta('receitaLiquida', contaReceita);
+  const lucroBruto = converterConta('lucroBruto', contaLucroBruto);
+  const ebit = converterConta('ebit', contaEbit);
+  const lucroLiquido = converterConta('lucroLiquido', contaLucroLiquido);
+  const ativoTotal = converterConta('ativoTotal', contaAtivoTotal);
+  const patrimonioLiquido = converterConta('patrimonioLiquido', contaPatrimonioLiquido);
+  const caixaEquivalentes = converterConta('caixaEquivalentes', contaCaixa);
+
+  let dividaBruta: ValorNormalizadoAuditavel<number | null>;
+  let dividaLiquida: ValorNormalizadoAuditavel<number | null>;
+
+  if (contaDivCurto || contaDivLongo) {
+    const vCurto = contaDivCurto ? converterConta('dividaCurtoPrazo', contaDivCurto).valorNormalizado ?? 0 : 0;
+    const vLongo = contaDivLongo ? converterConta('dividaLongoPrazo', contaDivLongo).valorNormalizado ?? 0 : 0;
+    const somaDiv = vCurto + vLongo;
+    const escalaRef = (contaDivCurto || contaDivLongo)!.escalaMoeda;
+    const arqRef = (contaDivCurto || contaDivLongo)!.arquivoOrigem || fonteLabel;
+    dividaBruta = {
+      campo: 'dividaBruta',
+      valorOriginal: `${contaDivCurto?.vlContaOriginal ?? 0} + ${contaDivLongo?.vlContaOriginal ?? 0}`,
+      unidadeOriginal: escalaRef,
+      valorNormalizado: somaDiv,
+      unidadeNormalizada: 'R$',
+      fonte: `${fonteLabel} [2.01.04 + 2.02.01]`,
+      arquivoOrigem: arqRef,
+      dataReferencia: dtRefer,
+      dataEntrega: null,
+      dataProcessamento: new Date().toISOString(),
+      metodologia: 'Soma de Empréstimos e Financiamentos Circulante (2.01.04) e Não Circulante (2.02.01).',
+      registroValidacao: `VALIDADO_DIVIDA_BRUTA: ${somaDiv} R$.`
+    };
+
+    if (caixaEquivalentes.valorNormalizado !== null) {
+      dividaLiquida = {
+        campo: 'dividaLiquida',
+        valorOriginal: `${somaDiv} - ${caixaEquivalentes.valorNormalizado}`,
+        unidadeOriginal: escalaRef,
+        valorNormalizado: somaDiv - caixaEquivalentes.valorNormalizado,
+        unidadeNormalizada: 'R$',
+        fonte: `${fonteLabel} [Dívida Bruta - Caixa 1.01.01]`,
+        arquivoOrigem: arqRef,
+        dataReferencia: dtRefer,
+        dataEntrega: null,
+        dataProcessamento: new Date().toISOString(),
+        metodologia: 'Dívida Bruta menos Caixa e Equivalentes de Caixa.',
+        registroValidacao: `VALIDADO_DIVIDA_LIQUIDA: ${somaDiv - caixaEquivalentes.valorNormalizado} R$.`
+      };
+    } else {
+      dividaLiquida = criarValorAuditavelAusente('dividaLiquida', 'R$', fonteLabel, dtRefer);
+    }
+  } else {
+    dividaBruta = criarValorAuditavelAusente(
+      'dividaBruta',
+      'R$',
+      fonteLabel,
+      dtRefer,
+      'Contas padrão de Empréstimos e Financiamentos não aplicáveis (ex: instituição financeira bancária) ou ausentes; preservado null.'
+    );
+    dividaLiquida = criarValorAuditavelAusente(
+      'dividaLiquida',
+      'R$',
+      fonteLabel,
+      dtRefer,
+      'Dívida líquida industrial não aplicável ou ausente; preservado null.'
+    );
+  }
+
+  const contaLpaOn = localizarContaValidada(contasBase, [
+    {
+      contextoGrupo: 'DRE',
+      codigosExatos: ['3.99.01.01'],
+      palavrasChaveDescricao: ['on', 'ordinaria', 'lucro basico por acao'],
+      exigeValorPorAcao: true
+    }
+  ]);
+
+  const contaLpaPn = localizarContaValidada(contasBase, [
+    {
+      contextoGrupo: 'DRE',
+      codigosExatos: ['3.99.01.02'],
+      palavrasChaveDescricao: ['pn', 'preferencia', 'lucro basico por acao'],
+      exigeValorPorAcao: true
+    }
+  ]);
+
+  const contaLpaGeral = localizarContaValidada(contasBase, [
+    {
+      contextoGrupo: 'DRE',
+      codigosExatos: ['3.99.01', '3.99'],
+      palavrasChaveDescricao: ['lucro por acao', 'lucro basico por acao'],
+      exigeValorPorAcao: true
+    }
+  ]);
+
+  const lpaOnOficialCvm = converterConta('lpaOnOficialCvm', contaLpaOn, true);
+  const lpaPnOficialCvm = converterConta('lpaPnOficialCvm', contaLpaPn, true);
+  const lpaOficialCvm = contaLpaGeral
+    ? converterConta('lpaOficialCvm', contaLpaGeral, true)
+    : contaLpaOn && !contaLpaPn
+    ? lpaOnOficialCvm
+    : criarValorAuditavelAusente(
+        'lpaOficialCvm',
+        'R$/ACAO',
+        fonteLabel,
+        dtRefer,
+        'Múltiplas classes (ON/PN) ou conta geral 3.99.01 não unificada; usar LPA específico da classe do ticker (ON ou PN).'
+      );
+
+  const contaVpaOficial = localizarContaValidada(contasBase, [
+    {
+      contextoGrupo: 'BPP',
+      prefixosCodigo: ['2.99'],
+      palavrasChaveDescricao: ['valor patrimonial por acao'],
+      exigeValorPorAcao: true
+    },
+    {
+      contextoGrupo: 'DRE',
+      prefixosCodigo: ['3.99.99'],
+      palavrasChaveDescricao: ['valor patrimonial por acao'],
+      exigeValorPorAcao: true
+    }
+  ]);
+  const vpaOficialCvm = converterConta('vpaOficialCvm', contaVpaOficial, true);
+
+  const contaProventosDfc = localizarContaValidada(contasBase, [
+    {
+      contextoGrupo: 'DFC',
+      prefixosCodigo: ['6.03', '6.01', '6.02'],
+      palavrasChaveDescricao: ['dividendos', 'juros sobre o capital proprio', 'proventos pagos']
+    }
+  ]);
+  const proventosDfc = converterConta('proventosDfc', contaProventosDfc, false);
+
+  return {
+    tipoPreferencial,
+    indicadores: {
+      receitaLiquida,
+      lucroBruto,
+      ebit,
+      lucroLiquido,
+      ativoTotal,
+      patrimonioLiquido,
+      caixaEquivalentes,
+      dividaBruta,
+      dividaLiquida,
+      lpaOficialCvm,
+      lpaOnOficialCvm,
+      lpaPnOficialCvm,
+      vpaOficialCvm,
+      proventosDfc
+    },
+    avisos
+  };
+}
+
+interface BucketVersaoCia {
+  cnpjCia: string;
+  denomCia: string;
+  cdCvm: string;
+  dtRefer: string;
+  versao: number;
+  contasCon: LinhaContaDfpCvm[];
+  contasInd: LinhaContaDfpCvm[];
+  composicaoCapital?: ComposicaoCapitalDfpCvm;
+}
+
+/**
+ * Acumulador incremental para leitura em streaming de arquivos CSV CVM DFP (sem split('\n'))
+ */
+export class AcumuladorCvmDfpIncremental {
+  private cnpjsPermitidos: Set<string> | null;
+
+  constructor(cnpjsPermitidos?: Set<string>) {
+    this.cnpjsPermitidos = cnpjsPermitidos && cnpjsPermitidos.size > 0 ? cnpjsPermitidos : null;
+  }
+
+  public erros: string[] = [];
+  public avisos: string[] = [];
+  public arquivosProcessados: string[] = [];
+  public totalLinhasLidas = 0;
+  public anoReferenciaDetectado = '2025';
+  private ciasPorCnpj: Record<string, Record<number, BucketVersaoCia>> = {};
+
+  iniciarArquivo(nomeArquivo: string): {
+    reconhecido: boolean;
+    processarLinha: (linha: string, numeroLinha: number) => void;
+  } {
+    const nomeUpper = nomeArquivo.toUpperCase();
+    const EhCompCapital = nomeUpper.includes('COMPOSICAO_CAPITAL');
+    // Catálogo e pareceres do ZIP CVM compartilham o prefixo DFP_CIA_ABERTA,
+    // mas não são demonstrativos e devem ser ignorados sem rejeição de schema.
+    const EhDemonstrativoContabil =
+      nomeUpper.includes('BPA_') ||
+      nomeUpper.includes('BPP_') ||
+      nomeUpper.includes('DRE_') ||
+      nomeUpper.includes('DFC_') ||
+      nomeUpper.includes('DMPL_') ||
+      nomeUpper.includes('DRA_') ||
+      nomeUpper.includes('DVA_');
+
+    if (!EhCompCapital && !EhDemonstrativoContabil) {
+      return { reconhecido: false, processarLinha: () => {} };
+    }
+
+    this.arquivosProcessados.push(nomeArquivo);
+    let idxMap: Record<string, number> | null = null;
+    let arquivoInvalido = false;
+
+    return {
+      reconhecido: true,
+      processarLinha: (linhaRaw: string, numeroLinha: number) => {
+        if (arquivoInvalido) return;
+        const l = linhaRaw.trim();
+        if (!l) return;
+
+        if (!idxMap) {
+          const cabecalho = splitCsvLineSemicolon(l).map((h) => h.toUpperCase().trim());
+          idxMap = {};
+          cabecalho.forEach((col, idx) => {
+            idxMap![col] = idx;
+          });
+
+          if (!EhCompCapital) {
+            const colunasObrigatorias = [
+              'CNPJ_CIA',
+              'DT_REFER',
+              'VERSAO',
+              'DENOM_CIA',
+              'CD_CVM',
+              'GRUPO_DFP',
+              'MOEDA',
+              'ESCALA_MOEDA',
+              'ORDEM_EXERC',
+              'DT_FIM_EXERC',
+              'CD_CONTA',
+              'DS_CONTA',
+              'VL_CONTA'
+            ];
+            const faltantes = colunasObrigatorias.filter((c) => idxMap![c] === undefined);
+            if (faltantes.length > 0) {
+              this.erros.push(
+                `Arquivo ${nomeArquivo}: colunas obrigatórias CVM DFP ausentes (${faltantes.join(', ')}).`
+              );
+              arquivoInvalido = true;
+            }
+          }
+          return;
+        }
+
+        this.totalLinhasLidas++;
+        const cols = splitCsvLineSemicolon(l);
+
+        if (EhCompCapital) {
+          const cnpjNorm = normalizarCnpj(cols[idxMap['CNPJ_CIA']]);
+          if (!cnpjNorm.valido || !cnpjNorm.cnpjFormatado) return;
+          if (this.cnpjsPermitidos && !this.cnpjsPermitidos.has(cnpjNorm.cnpjFormatado)) return;
+
+          const dtNorm = normalizarDataPublica(cols[idxMap['DT_REFER']]);
+          const dtRefer = dtNorm.dataIso || cols[idxMap['DT_REFER']] || '';
+          if (dtRefer.length >= 4) this.anoReferenciaDetectado = dtRefer.slice(0, 4);
+
+          const versao = parseNumeroPublico(cols[idxMap['VERSAO']]) ?? 1;
+          const denomCia = cols[idxMap['DENOM_CIA']] || '';
+
+          if (!this.ciasPorCnpj[cnpjNorm.cnpjFormatado]) {
+            this.ciasPorCnpj[cnpjNorm.cnpjFormatado] = {};
+          }
+          if (!this.ciasPorCnpj[cnpjNorm.cnpjFormatado][versao]) {
+            this.ciasPorCnpj[cnpjNorm.cnpjFormatado][versao] = {
+              cnpjCia: cnpjNorm.cnpjFormatado,
+              denomCia,
+              cdCvm: '',
+              dtRefer,
+              versao,
+              contasCon: [],
+              contasInd: []
+            };
+          }
+
+          this.ciasPorCnpj[cnpjNorm.cnpjFormatado][versao].composicaoCapital = {
+            cnpjCia: cnpjNorm.cnpjFormatado,
+            dtRefer,
+            versao,
+            denomCia,
+            arquivoOrigem: nomeArquivo,
+            qtdAcaoOrdinariaCapitalIntegralizado: parseNumeroPublico(
+              cols[idxMap['QT_ACAO_ORDIN_CAP_INTEGR']]
+            ),
+            qtdAcaoPreferencialCapitalIntegralizado: parseNumeroPublico(
+              cols[idxMap['QT_ACAO_PREF_CAP_INTEGR']]
+            ),
+            qtdTotalAcaoCapitalIntegralizado: parseNumeroPublico(
+              cols[idxMap['QT_ACAO_TOTAL_CAP_INTEGR']]
+            ),
+            qtdAcaoOrdinariaTesouraria: parseNumeroPublico(cols[idxMap['QT_ACAO_ORDIN_TESOURARIA']]),
+            qtdAcaoPreferencialTesouraria: parseNumeroPublico(
+              cols[idxMap['QT_ACAO_PREF_TESOURARIA']]
+            ),
+            qtdTotalAcaoTesouraria: parseNumeroPublico(cols[idxMap['QT_ACAO_TOTAL_TESOURARIA']])
+          };
+          return;
+        }
+
+        const cnpjRaw = cols[idxMap['CNPJ_CIA']];
+        const cnpjNorm = normalizarCnpj(cnpjRaw);
+        if (!cnpjNorm.valido || !cnpjNorm.cnpjFormatado) {
+          this.erros.push(
+            `Arquivo ${nomeArquivo} (linha ${numeroLinha}): CNPJ_CIA inválido ("${cnpjRaw}").`
+          );
+          return;
+        }
+        // Homologação/importação direcionada: não acumula demonstrações de companhias fora do escopo.
+        if (this.cnpjsPermitidos && !this.cnpjsPermitidos.has(cnpjNorm.cnpjFormatado)) return;
+
+        const ordemExerc = (cols[idxMap['ORDEM_EXERC']] || '').toUpperCase().trim();
+        if (ordemExerc !== 'ÚLTIMO' && ordemExerc !== 'ULTIMO') {
+          return;
+        }
+
+        const dtRefNorm = normalizarDataPublica(cols[idxMap['DT_REFER']]);
+        const dtFimNorm = normalizarDataPublica(cols[idxMap['DT_FIM_EXERC']]);
+        if (!dtRefNorm.valida || !dtRefNorm.dataIso) {
+          this.erros.push(
+            `Arquivo ${nomeArquivo} (linha ${numeroLinha}): DT_REFER inválida ("${cols[idxMap['DT_REFER']]}").`
+          );
+          return;
+        }
+
+        const dtRefer = dtRefNorm.dataIso;
+        const dtFimExerc = dtFimNorm.dataIso || dtRefer;
+        this.anoReferenciaDetectado = dtRefer.slice(0, 4);
+
+        const versao = Math.trunc(parseNumeroPublico(cols[idxMap['VERSAO']]) ?? 1);
+        const denomCia = cols[idxMap['DENOM_CIA']] || '';
+        const cdCvm = cols[idxMap['CD_CVM']] || '';
+        const grupoDfp = cols[idxMap['GRUPO_DFP']] || nomeArquivo;
+        const moeda = cols[idxMap['MOEDA']] || 'REAL';
+        const escalaRaw = (cols[idxMap['ESCALA_MOEDA']] || 'UNIDADE').toUpperCase().trim();
+        const escalaMoeda: 'MIL' | 'UNIDADE' = escalaRaw.includes('MIL') ? 'MIL' : 'UNIDADE';
+        const cdConta = cols[idxMap['CD_CONTA']] || '';
+        const dsConta = cols[idxMap['DS_CONTA']] || '';
+        const vlContaBrutoTexto = cols[idxMap['VL_CONTA']];
+        const vlContaOriginal = parseNumeroPublico(vlContaBrutoTexto);
+        const ehValorPorAcao = detectarContaValorPorAcao(cdConta, dsConta, escalaRaw);
+        const tipoDemonstracao = classificarTipoDemonstracaoDfp(nomeArquivo, grupoDfp);
+
+        const vlContaReais =
+          vlContaOriginal === null
+            ? null
+            : ehValorPorAcao
+            ? vlContaOriginal
+            : escalaMoeda === 'MIL'
+            ? vlContaOriginal * 1000
+            : vlContaOriginal;
+
+        const linhaConta: LinhaContaDfpCvm = {
+          cnpjCia: cnpjNorm.cnpjFormatado,
+          dtRefer,
+          versao,
+          denomCia,
+          cdCvm,
+          grupoDfp,
+          arquivoOrigem: nomeArquivo,
+          tipoDemonstracao,
+          moeda,
+          escalaMoeda,
+          ordemExerc: 'ÚLTIMO',
+          dtIniExerc: idxMap['DT_INI_EXERC'] !== undefined ? cols[idxMap['DT_INI_EXERC']] : undefined,
+          dtFimExerc,
+          cdConta,
+          dsConta,
+          vlContaOriginal,
+          vlContaBrutoTexto,
+          vlContaReais,
+          stContaFixa: idxMap['ST_CONTA_FIXA'] !== undefined ? cols[idxMap['ST_CONTA_FIXA']] : undefined,
+          ehValorPorAcao
+        };
+
+        if (!this.ciasPorCnpj[cnpjNorm.cnpjFormatado]) {
+          this.ciasPorCnpj[cnpjNorm.cnpjFormatado] = {};
+        }
+        if (!this.ciasPorCnpj[cnpjNorm.cnpjFormatado][versao]) {
+          this.ciasPorCnpj[cnpjNorm.cnpjFormatado][versao] = {
+            cnpjCia: cnpjNorm.cnpjFormatado,
+            denomCia,
+            cdCvm,
+            dtRefer,
+            versao,
+            contasCon: [],
+            contasInd: []
+          };
+        }
+
+        const bucket = this.ciasPorCnpj[cnpjNorm.cnpjFormatado][versao];
+        if (!bucket.cdCvm && cdCvm) bucket.cdCvm = cdCvm;
+        if (!bucket.denomCia && denomCia) bucket.denomCia = denomCia;
+
+        if (tipoDemonstracao === 'CONSOLIDADO') {
+          bucket.contasCon.push(linhaConta);
+        } else {
+          bucket.contasInd.push(linhaConta);
+        }
+      }
+    };
+  }
+
+  finalizar(): ResultadoParseCvmDfp {
+    const companhiasPorCnpj: Record<string, DemonstrativoCompanhiaDfpCvm> = {};
+
+    for (const cnpj of Object.keys(this.ciasPorCnpj)) {
+      const mapaVersoes = this.ciasPorCnpj[cnpj];
+      const versoesOrdenadas = Object.keys(mapaVersoes)
+        .map(Number)
+        .sort((a, b) => a - b);
+
+      if (versoesOrdenadas.length === 0) continue;
+
+      const maiorVersao = versoesOrdenadas[versoesOrdenadas.length - 1];
+      const bucketEscolhido = mapaVersoes[maiorVersao];
+
+      let compCap = bucketEscolhido.composicaoCapital;
+      if (!compCap) {
+        for (let vIdx = versoesOrdenadas.length - 1; vIdx >= 0; vIdx--) {
+          const cand = mapaVersoes[versoesOrdenadas[vIdx]].composicaoCapital;
+          if (cand) {
+            compCap = cand;
+            break;
+          }
+        }
+      }
+
+      const extraidos = extrairIndicadoresCompanhiaDfp(
+        bucketEscolhido.contasCon,
+        bucketEscolhido.contasInd,
+        bucketEscolhido.dtRefer,
+        maiorVersao
+      );
+
+      if (versoesOrdenadas.length > 1) {
+        extraidos.avisos.push(
+          `Múltiplas versões encontradas (${versoesOrdenadas.join(', ')}); selecionada deterministicamente a maior versão (VERSAO = ${maiorVersao}).`
+        );
+      }
+
+      if (compCap) {
+        const temOnEPn =
+          (compCap.qtdAcaoOrdinariaCapitalIntegralizado ?? 0) > 0 &&
+          (compCap.qtdAcaoPreferencialCapitalIntegralizado ?? 0) > 0;
+        const temTesouraria = (compCap.qtdTotalAcaoTesouraria ?? 0) > 0;
+        if (temOnEPn || temTesouraria) {
+          extraidos.avisos.push(
+            `Composição de capital possui ${temOnEPn ? 'múltiplas espécies (ON e PN)' : ''}${
+              temOnEPn && temTesouraria ? ' e ' : ''
+            }${temTesouraria ? 'ações em tesouraria' : ''}: proibida fabricação de LPA/VPA por divisão simples.`
+          );
+        }
+      }
+
+      companhiasPorCnpj[cnpj] = {
+        cnpjCia: cnpj,
+        denomCia: bucketEscolhido.denomCia,
+        cdCvm: bucketEscolhido.cdCvm,
+        dtRefer: bucketEscolhido.dtRefer,
+        versaoSelecionada: maiorVersao,
+        versoesEncontradas: versoesOrdenadas,
+        periodicidade: 'ANUAL',
+        exercicioSocial: bucketEscolhido.dtRefer.slice(0, 4),
+        tipoDemonstracaoPreferencial: extraidos.tipoPreferencial,
+        temConsolidado: bucketEscolhido.contasCon.length > 0,
+        temIndividual: bucketEscolhido.contasInd.length > 0,
+        composicaoCapital: compCap,
+        contasConsolidado: bucketEscolhido.contasCon,
+        contasIndividual: bucketEscolhido.contasInd,
+        indicadoresExtraidos: extraidos.indicadores,
+        avisos: extraidos.avisos
+      };
+    }
+
+    return {
+      valido: Object.keys(companhiasPorCnpj).length > 0 && this.erros.length === 0,
+      tipoFonte: 'CVM_DFP',
+      periodicidade: 'ANUAL',
+      anoReferencia: this.anoReferenciaDetectado,
+      arquivosProcessados: this.arquivosProcessados,
+      totalLinhasLidas: this.totalLinhasLidas,
+      companhiasPorCnpj,
+      erros: this.erros,
+      avisos: this.avisos
+    };
+  }
+}
+
+/**
+ * Faz o parse de um conjunto de arquivos CSV da CVM DFP usando o acumulador incremental (sem split('\n'))
+ */
+export function parseCvmDfpArquivos(
+  arquivos: Array<{ nomeArquivo: string; conteudo: string }>
+): ResultadoParseCvmDfp {
+  const acumulador = new AcumuladorCvmDfpIncremental();
+  for (const arq of arquivos) {
+    const handler = acumulador.iniciarArquivo(arq.nomeArquivo);
+    if (!handler.reconhecido) continue;
+    iterarLinhasTextoIncremental(arq.conteudo, (linha, num) => {
+      handler.processarLinha(linha, num);
+    });
+  }
+  return acumulador.finalizar();
+}

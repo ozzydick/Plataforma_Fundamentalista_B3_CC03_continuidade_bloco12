@@ -1,0 +1,6 @@
+{
+  "name": "Plataforma Fundamentalista B3",
+  "description": "Plataforma pessoal de análise fundamentalista de Ações, FIIs e FIAGROs da B3 com cálculo de Graham, Bazin, gestão patrimonial de carteira e simulação de aportes.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,2 @@
+534a51e431b40277ed943e19b99e3d832e44bac10d56dc0ef8697eb955ff60bc  public/plataforma_b3_CC01.html
+534a51e431b40277ed943e19b99e3d832e44bac10d56dc0ef8697eb955ff60bc  public/plataforma_b3_CC01.txt

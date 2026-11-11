@@ -1,0 +1,16 @@
+{
+  "status": "PASS",
+  "ambiente": "Chromium headless real, Worker dedicado",
+  "tempoSegundos": 16.1,
+  "arquivos": [
+    {"nome":"COTAHIST_D30102026.ZIP","tipo":"B3_COTAHIST_DIARIO","registros":5,"aceitos":5,"rejeitados":0,"erros":0,"avisos":0},
+    {"nome":"dfp_cia_aberta_2025.zip","tipo":"CVM_DFP","registros":1181144,"aceitos":1181144,"rejeitados":0,"erros":0,"avisos":0},
+    {"nome":"inf_mensal_fii_2026 (1).zip","tipo":"CVM_FII","registros":35205,"aceitos":35205,"rejeitados":0,"erros":0,"avisos":0},
+    {"nome":"inf_mensal_fiagro_202609 (2).zip","tipo":"CVM_FIAGRO","registros":1009,"aceitos":1009,"rejeitados":0,"erros":0,"avisos":5}
+  ],
+  "ativosReconciliados": ["B3SA3","BBAS3","HGLG11","ITUB4","MXRF11","PETR4","SNAG11","VALE3"],
+  "pendenciasCorrespondencia": 1737,
+  "rejeitados": 0,
+  "resumoStatus": {"aprovados":0,"aprovadosComRessalvas":8,"pendentesCorrespondencia":1737,"rejeitados":0},
+  "nota": "O COTAHIST anual foi validado em execução Worker separada; não foi possível concluir uma única execução contendo simultaneamente os cinco ZIPs devido ao timeout do ambiente."
+}

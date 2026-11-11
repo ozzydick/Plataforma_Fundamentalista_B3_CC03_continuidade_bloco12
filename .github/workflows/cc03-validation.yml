@@ -1,0 +1,129 @@
+name: CC03 validation
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'src/**'
+      - 'tests/**'
+      - 'public/**'
+      - 'scripts/**'
+      - 'package.json'
+      - 'bun.lock'
+      - 'tsconfig.json'
+      - 'vite.config.ts'
+      - '.github/workflows/cc03-validation.yml'
+  push:
+    paths:
+      - 'src/**'
+      - 'tests/**'
+      - 'public/**'
+      - 'scripts/**'
+      - 'package.json'
+      - 'bun.lock'
+      - 'tsconfig.json'
+      - 'vite.config.ts'
+      - '.github/workflows/cc03-validation.yml'
+
+concurrency:
+  group: cc03-validation-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Prepare evidence directory
+        run: mkdir -p artifacts/cc03-run
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+
+      - name: Verify package and lockfile consistency
+        id: lockfile-check
+        run: bun run check:lockfile | tee artifacts/cc03-run/lockfile.log
+
+      - name: Install locked dependencies
+        id: install-deps
+        run: bun install --frozen-lockfile 2>&1 | tee artifacts/cc03-run/install.log
+
+      - name: Run CC03 regression suite
+        id: run-tests
+        run: bun run test:cc03 2>&1 | tee artifacts/cc03-run/tests.log
+
+      - name: Run complete TypeScript check
+        id: typecheck
+        run: bun run lint 2>&1 | tee artifacts/cc03-run/typecheck.log
+
+      - name: Build Vite application
+        id: build-vite
+        run: bun run build 2>&1 | tee artifacts/cc03-run/build.log
+
+      - name: Verify generated HTML, source parity and Worker bundle
+        run: node scripts/verificar-build-cc03.mjs 2>&1 | tee artifacts/cc03-run/build-verification.log
+
+      - name: Install isolated browser smoke-test tooling
+        run: npm install --prefix /tmp/cc03-browser --no-save --package-lock=false --ignore-scripts playwright@1.56.1 2>&1 | tee artifacts/cc03-run/playwright-install.log
+
+      - name: Install Chromium for real Worker validation
+        run: /tmp/cc03-browser/node_modules/.bin/playwright install --with-deps chromium 2>&1 | tee artifacts/cc03-run/chromium-install.log
+
+      - name: Build isolated Worker smoke-test page with Vite
+        id: worker-smoke-build
+        run: bun run build:worker-smoke 2>&1 | tee artifacts/cc03-run/worker-smoke-build.log
+
+      - name: Start Vite preview for Worker smoke test
+        run: |
+          bunx vite preview --config tests/vite.worker-smoke.config.ts --host 127.0.0.1 --port 4179 --strictPort > artifacts/cc03-run/worker-preview.log 2>&1 &
+          echo $! > /tmp/cc03-worker-preview.pid
+          for attempt in $(seq 1 30); do
+            if curl --fail --silent http://127.0.0.1:4179/tests/worker-browser.html >/dev/null; then
+              exit 0
+            fi
+            sleep 1
+          done
+          cat artifacts/cc03-run/worker-preview.log
+          exit 1
+
+      - name: Execute real browser Worker smoke test
+        id: browser-worker
+        env:
+          CC03_PLAYWRIGHT_MODULE: /tmp/cc03-browser/node_modules/playwright/index.mjs
+        run: bun run test:worker:browser 2>&1 | tee artifacts/cc03-run/worker-browser.log
+
+      - name: Publish validation summary
+        if: always()
+        run: |
+          {
+            echo '# CC03 validation'
+            echo
+            echo "- Commit: ${GITHUB_SHA}"
+            echo "- Workflow result: **${{ job.status }}**"
+            echo "- Lockfile: **${{ steps.lockfile-check.outcome }}**"
+            echo "- Instalação: **${{ steps.install-deps.outcome }}**"
+            echo "- Testes CC03: **${{ steps.run-tests.outcome }}**"
+            echo "- TypeScript: **${{ steps.typecheck.outcome }}**"
+            echo "- Build Vite: **${{ steps.build-vite.outcome }}**"
+            echo "- Build smoke Worker: **${{ steps.worker-smoke-build.outcome }}**"
+            echo "- Worker Chromium: **${{ steps.browser-worker.outcome }}**"
+            echo '- Consulte o artefato `cc03-validation-evidence` para logs e build.'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload build and validation evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: cc03-validation-evidence
+          path: |
+            dist/
+            dist-worker-smoke/
+            artifacts/cc03-run/
+          if-no-files-found: warn
+          retention-days: 14

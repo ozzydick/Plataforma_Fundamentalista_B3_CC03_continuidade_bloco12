@@ -1,0 +1,600 @@
+```html
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Plataforma Fundamentalista B3 — Arquitetura em Camadas</title>
+  <!-- Tailwind CSS -->
+  <link href="https://cdn.jsdelivr.net/npm/tailwindcss@2.2.19/dist/tailwind.min.css" rel="stylesheet">
+  <!-- Chart.js para o Simulador de Aportes -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='24' fill='%230b0e17'/><path d='M25 65 L43 47 L53 57 L75 30' fill='none' stroke='%2310b981' stroke-width='8' stroke-linecap='round' stroke-linejoin='round'/></svg>">
+  <style>
+    body { background-color: #0b0e17; color: #f8fafc; }
+    .card-bg { background-color: #121824; border: 1px solid #1e293b; }
+    .input-custom { background-color: #0b0e17; border: 1px solid #334155; color: white; }
+    .input-custom:focus { border-color: #3b82f6; outline: none; }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col font-sans antialiased">
+
+  <!-- CAMADA 1: INTERFACE PRINCIPAL -->
+  <header class="card-bg border-b sticky top-0 z-50 shadow-lg">
+    <div class="max-w-7xl mx-auto px-4 py-3 flex flex-col sm:flex-row justify-between items-center gap-3">
+      <div class="flex items-center gap-3">
+        <div class="bg-blue-600 bg-opacity-20 p-2 rounded-xl border border-blue-500 text-blue-400 font-bold text-lg">B3</div>
+        <div>
+          <h1 class="text-base font-bold tracking-tight text-white">Plataforma Fundamentalista B3</h1>
+          <p class="text-xs text-slate-400">Arquitetura em Camadas | Offline & Resiliente</p>
+        </div>
+      </div>
+      <div class="flex items-center gap-2">
+        <button onclick="ServicePersistence.exportarBackup()" class="bg-slate-800 hover:bg-slate-700 text-xs px-3 py-2 rounded-lg border border-slate-700 transition font-medium">📥 Backup JSON</button>
+        <label class="bg-slate-800 hover:bg-slate-700 text-xs px-3 py-2 rounded-lg border border-slate-700 transition cursor-pointer font-medium">
+          📤 Restaurar <input type="file" id="fileRestore" accept=".json" onchange="ServicePersistence.importarBackup(event)" class="hidden">
+        </label>
+      </div>
+    </div>
+    <!-- ABAS DE NAVEGAÇÃO -->
+    <nav class="max-w-7xl mx-auto px-4 flex gap-2 overflow-x-auto pb-2">
+      <button onclick="UIController.mudarAba('valuation')" id="btn-valuation" class="px-4 py-2 rounded-lg text-xs font-semibold whitespace-nowrap bg-blue-600 text-white transition">Valuation de Ações</button>
+      <button onclick="UIController.mudarAba('fiis')" id="btn-fiis" class="px-4 py-2 rounded-lg text-xs font-semibold whitespace-nowrap bg-slate-800 text-slate-300 hover:bg-slate-700 transition">Análise de FIIs</button>
+      <button onclick="UIController.mudarAba('fiagros')" id="btn-fiagros" class="px-4 py-2 rounded-lg text-xs font-semibold whitespace-nowrap bg-slate-800 text-slate-300 hover:bg-slate-700 transition">Análise de FIAGROs</button>
+      <button onclick="UIController.mudarAba('biblioteca')" id="btn-biblioteca" class="px-4 py-2 rounded-lg text-xs font-semibold whitespace-nowrap bg-slate-800 text-slate-300 hover:bg-slate-700 transition">Biblioteca de Ativos</button>
+      <button onclick="UIController.mudarAba('carteira')" id="btn-carteira" class="px-4 py-2 rounded-lg text-xs font-semibold whitespace-nowrap bg-slate-800 text-slate-300 hover:bg-slate-700 transition">Gestão de Carteira</button>
+      <button onclick="UIController.mudarAba('simulador')" id="btn-simulador" class="px-4 py-2 rounded-lg text-xs font-semibold whitespace-nowrap bg-slate-800 text-slate-300 hover:bg-slate-700 transition">Simulador de Aportes</button>
+    </nav>
+  </header>
+
+  <!-- CONTEÚDO VISUAL -->
+  <main class="max-w-7xl mx-auto px-4 py-6 flex-grow w-full">
+
+    <!-- AÇÕES & VALUATION -->
+    <section id="view-valuation" class="space-y-6">
+      <div class="card-bg p-4 rounded-2xl flex flex-col md:flex-row gap-4 items-center justify-between">
+        <div class="w-full md:w-1/2">
+          <label class="block text-xs font-semibold text-slate-400 mb-1">Selecionar Ativo da Biblioteca</label>
+          <select id="select-acao" onchange="UIController.carregarAtivoValuation()" class="w-full input-custom rounded-xl px-3 py-2.5 text-sm"></select>
+        </div>
+        <div class="text-xs text-slate-400 w-full md:w-1/2 flex items-center justify-end gap-2">
+          <span class="inline-block w-2 h-2 rounded-full bg-emerald-500"></span>
+          <span>Camada de Serviços Isolada (Graham, Bazin, Múltiplos)</span>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <div class="card-bg p-5 rounded-2xl space-y-4">
+          <h2 class="text-sm font-bold text-white uppercase tracking-wider border-b border-slate-800 pb-2">Parâmetros Fundamentalistas</h2>
+          <div class="grid grid-cols-2 gap-4">
+            <div>
+              <label class="block text-xs text-slate-400 mb-1">Ticker</label>
+              <input type="text" id="val-ticker" class="w-full input-custom rounded-xl px-3 py-2 text-sm font-bold uppercase">
+            </div>
+            <div>
+              <label class="block text-xs text-slate-400 mb-1">Preço Atual (R$)</label>
+              <input type="number" step="0.01" id="val-preco" oninput="UIController.processarValuation()" class="w-full input-custom rounded-xl px-3 py-2 text-sm">
+            </div>
+            <div>
+              <label class="block text-xs text-slate-400 mb-1">LPA (Lucro por Ação)</label>
+              <input type="number" step="0.01" id="val-lpa" oninput="UIController.processarValuation()" class="w-full input-custom rounded-xl px-3 py-2 text-sm">
+            </div>
+            <div>
+              <label class="block text-xs text-slate-400 mb-1">VPA (Valor Patrimonial)</label>
+              <input type="number" step="0.01" id="val-vpa" oninput="UIController.processarValuation()" class="w-full input-custom rounded-xl px-3 py-2 text-sm">
+            </div>
+            <div>
+              <label class="block text-xs text-slate-400 mb-1">Proventos (12M - DPA)</label>
+              <input type="number" step="0.01" id="val-dpa" oninput="UIController.processarValuation()" class="w-full input-custom rounded-xl px-3 py-2 text-sm">
+            </div>
+            <div>
+              <label class="block text-xs text-slate-400 mb-1">Yield Alvo Bazin (%)</label>
+              <input type="number" step="0.1" id="val-yield" value="6.0" oninput="UIController.processarValuation()" class="w-full input-custom rounded-xl px-3 py-2 text-sm">
+            </div>
+          </div>
+          <button onclick="UIController.adicionarAtivoValuationNaCarteira()" class="w-full bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold py-2.5 rounded-xl transition">Adicionar Ativo à Carteira</button>
+        </div>
+
+        <div class="card-bg p-5 rounded-2xl space-y-4 flex flex-col justify-between">
+          <div>
+            <h2 class="text-sm font-bold text-white uppercase tracking-wider border-b border-slate-800 pb-2 mb-4">Resultados da Camada de Serviços</h2>
+            <div id="val-diagnostico" class="p-3 rounded-xl bg-slate-800 text-slate-300 text-xs font-semibold mb-4 border border-slate-700">Aguardando dados válidos...</div>
+
+            <div class="grid grid-cols-2 gap-3 mb-4">
+              <div class="bg-[#0b0e17] p-3 rounded-xl border border-slate-800">
+                <span class="text-[10px] text-slate-400 block uppercase">Preço Justo (Graham)</span>
+                <span id="res-graham" class="text-base font-bold text-white">—</span>
+              </div>
+              <div class="bg-[#0b0e17] p-3 rounded-xl border border-slate-800">
+                <span class="text-[10px] text-slate-400 block uppercase">Preço Teto (Bazin)</span>
+                <span id="res-bazin" class="text-base font-bold text-white">—</span>
+              </div>
+            </div>
+
+            <div class="grid grid-cols-3 gap-3 text-xs">
+              <div class="bg-[#0b0e17] p-2.5 rounded-xl border border-slate-800">
+                <span class="text-[10px] text-slate-400 block">Dividend Yield</span>
+                <span id="res-dy" class="font-bold text-white">—</span>
+              </div>
+              <div class="bg-[#0b0e17] p-2.5 rounded-xl border border-slate-800">
+                <span class="text-[10px] text-slate-400 block">P/L</span>
+                <span id="res-pl" class="font-bold text-white">—</span>
+              </div>
+              <div class="bg-[#0b0e17] p-2.5 rounded-xl border border-slate-800">
+                <span class="text-[10px] text-slate-400 block">P/VP</span>
+                <span id="res-pvp" class="font-bold text-white">—</span>
+              </div>
+            </div>
+          </div>
+          <div class="text-[10px] text-slate-500 pt-2 border-t border-slate-800">
+            * Validação rigorosa contra divisões por zero e raízes negativas aplicada pelo Serviço de Cálculo.
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ANÁLISE DE FIIS -->
+    <section id="view-fiis" class="hidden space-y-6">
+      <div class="card-bg p-6 rounded-2xl max-w-2xl mx-auto space-y-4">
+        <h2 class="text-base font-bold text-white">Módulo Especializado: Análise de FIIs</h2>
+        <p class="text-xs text-slate-400">Selecione a modalidade do fundo para carregar os critérios validados:</p>
+        <div class="grid grid-cols-2 gap-3">
+          <button onclick="UIController.selecionarFII('tijolo')" id="fii-tijolo" class="p-3 rounded-xl border border-blue-500 bg-blue-600 text-xs font-bold text-white">FII de Tijolo</button>
+          <button onclick="UIController.selecionarFII('papel')" id="fii-papel" class="p-3 rounded-xl border border-slate-700 bg-[#0b0e17] text-xs font-bold text-slate-400">FII de Papel (CRI)</button>
+        </div>
+        <div id="painel-fii-detalhes" class="bg-[#0b0e17] p-4 rounded-xl border border-slate-800 text-xs text-slate-300 space-y-2"></div>
+      </div>
+    </section>
+
+    <!-- ANÁLISE DE FIAGROS -->
+    <section id="view-fiagros" class="hidden space-y-6">
+      <div class="card-bg p-6 rounded-2xl max-w-2xl mx-auto space-y-4">
+        <h2 class="text-base font-bold text-white">Módulo Especializado: Análise de FIAGROs</h2>
+        <p class="text-xs text-slate-400">Avaliação de risco de crédito, CRAs, terras e participações no agronegócio:</p>
+        <div class="bg-[#0b0e17] p-4 rounded-xl border border-slate-800 text-xs text-slate-300 space-y-2">
+          <p class="font-bold text-white">Indicadores Essenciais:</p>
+          • Exposição a Direitos Creditórios (CRA) vs Terras Físicas<br>
+          • Índice de Inadimplência da Carteira de Crédito<br>
+          • Garantias Reais e Alinhamento Fiduciário<br>
+          • Sustentabilidade dos Dividendos Distribuídos (Isenção de IR)
+        </div>
+      </div>
+    </section>
+
+    <!-- BIBLIOTECA DE ATIVOS -->
+    <section id="view-biblioteca" class="hidden space-y-6">
+      <div class="card-bg p-4 rounded-2xl flex flex-col sm:flex-row justify-between items-center gap-4">
+        <input type="text" id="input-busca-bib" oninput="UIController.renderizarBiblioteca()" placeholder="Pesquisar por Ticker ou Nome..." class="w-full sm:w-80 input-custom rounded-xl px-3 py-2 text-sm">
+        <div class="text-xs text-slate-400 font-medium" id="contador-ativos">Catálogo Ativo</div>
+      </div>
+      <div class="card-bg rounded-2xl overflow-hidden">
+        <div class="overflow-x-auto">
+          <table class="w-full text-left text-xs">
+            <thead class="bg-[#0b0e17] text-slate-400 uppercase font-semibold border-b border-slate-800">
+              <tr>
+                <th class="p-3">Ticker</th>
+                <th class="p-3">Nome / Descrição</th>
+                <th class="p-3">Cotação (R$)</th>
+                <th class="p-3">LPA</th>
+                <th class="p-3">VPA</th>
+                <th class="p-3">Ações</th>
+              </tr>
+            </thead>
+            <tbody id="tabela-biblioteca-corpo" class="divide-y divide-slate-800"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- GESTÃO DE CARTEIRA -->
+    <section id="view-carteira" class="hidden space-y-6">
+      <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <div class="card-bg p-4 rounded-2xl">
+          <span class="text-xs text-slate-400 block">Patrimônio Investido</span>
+          <span id="cart-inv" class="text-lg font-bold text-white">R$ 0,00</span>
+        </div>
+        <div class="card-bg p-4 rounded-2xl">
+          <span class="text-xs text-slate-400 block">Patrimônio Atual</span>
+          <span id="cart-atual" class="text-lg font-bold text-emerald-400">R$ 0,00</span>
+        </div>
+        <div class="card-bg p-4 rounded-2xl">
+          <span class="text-xs text-slate-400 block">Renda Passiva Anual (Proventos)</span>
+          <span id="cart-prov" class="text-lg font-bold text-blue-400">R$ 0,00</span>
+        </div>
+      </div>
+
+      <div class="card-bg p-5 rounded-2xl space-y-4">
+        <h2 class="text-sm font-bold text-white uppercase tracking-wider">Registar Posição na Carteira</h2>
+        <div class="grid grid-cols-1 sm:grid-cols-4 gap-3">
+          <input type="text" id="cart-ticker" placeholder="Ticker (ex: PETR4)" class="input-custom rounded-xl px-3 py-2 text-sm uppercase">
+          <input type="number" id="cart-qtd" placeholder="Quantidade" class="input-custom rounded-xl px-3 py-2 text-sm">
+          <input type="number" step="0.01" id="cart-pm" placeholder="Preço Médio (R$)" class="input-custom rounded-xl px-3 py-2 text-sm">
+          <button onclick="UIController.adicionarPosicaoCarteira()" class="bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold py-2.5 rounded-xl transition">Registar Compra</button>
+        </div>
+      </div>
+
+      <div class="card-bg rounded-2xl overflow-hidden">
+        <div class="overflow-x-auto">
+          <table class="w-full text-left text-xs">
+            <thead class="bg-[#0b0e17] text-slate-400 uppercase font-semibold border-b border-slate-800">
+              <tr>
+                <th class="p-3">Ativo</th>
+                <th class="p-3">Qtd</th>
+                <th class="p-3">Preço Médio Ponderado</th>
+                <th class="p-3">Cotação Atual</th>
+                <th class="p-3">Valor Total</th>
+                <th class="p-3">Rentabilidade</th>
+                <th class="p-3">Ações</th>
+              </tr>
+            </thead>
+            <tbody id="tabela-carteira-corpo" class="divide-y divide-slate-800"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- SIMULADOR DE APORTES -->
+    <section id="view-simulador" class="hidden space-y-6">
+      <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        <div class="card-bg p-5 rounded-2xl space-y-4">
+          <h2 class="text-sm font-bold text-white uppercase tracking-wider border-b border-slate-800 pb-2">Parâmetros do Simulador</h2>
+          <div>
+            <label class="block text-xs text-slate-400 mb-1">Patrimônio Inicial (R$)</label>
+            <input type="number" id="sim-inicial" value="10000" class="w-full input-custom rounded-xl px-3 py-2 text-sm">
+          </div>
+          <div>
+            <label class="block text-xs text-slate-400 mb-1">Aporte Mensal (R$)</label>
+            <input type="number" id="sim-aporte" value="1000" class="w-full input-custom rounded-xl px-3 py-2 text-sm">
+          </div>
+          <div>
+            <label class="block text-xs text-slate-400 mb-1">Taxa de Retorno Anual (%)</label>
+            <input type="number" step="0.1" id="sim-taxa" value="10.0" class="w-full input-custom rounded-xl px-3 py-2 text-sm">
+          </div>
+          <div>
+            <label class="block text-xs text-slate-400 mb-1">Prazo (Anos)</label>
+            <input type="number" id="sim-anos" value="10" class="w-full input-custom rounded-xl px-3 py-2 text-sm">
+          </div>
+          <button onclick="UIController.executarSimulador()" class="w-full bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold py-2.5 rounded-xl transition">Simular Juros Compostos</button>
+        </div>
+
+        <div class="lg:col-span-2 card-bg p-5 rounded-2xl flex flex-col justify-between">
+          <h2 class="text-sm font-bold text-white uppercase tracking-wider border-b border-slate-800 pb-2 mb-4">Projeção Gráfica</h2>
+          <div class="relative h-64 w-full">
+            <canvas id="graficoSimulador"></canvas>
+          </div>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- CAMADA 2: CAMADA DE SERVIÇOS E CÁLCULOS -->
+  <script>
+    const ServiceCalculation = {
+      calcularGraham(lpa, vpa) {
+        if (lpa <= 0 || vpa <= 0) return null;
+        return Math.sqrt(22.5 * lpa * vpa);
+      },
+      calcularBazin(dpa, yieldAlvoPercentual) {
+        const yieldDecimais = yieldAlvoPercentual / 100;
+        if (yieldDecimais <= 0 || dpa <= 0) return null;
+        return dpa / yieldDecimais;
+      },
+      calcularIndicadores(preco, lpa, vpa, dpa) {
+        return {
+          dy: (preco > 0 && dpa > 0) ? (dpa / preco) * 100 : null,
+          pl: (preco > 0 && lpa > 0) ? preco / lpa : null,
+          pvp: (preco > 0 && vpa > 0) ? preco / vpa : null
+        };
+      },
+      calcularJurosCompostos(inicial, aporte, taxaAnual, anos) {
+        const taxaMensal = Math.pow(1 + (taxaAnual / 100), 1 / 12) - 1;
+        const meses = anos * 12;
+        let labels = [];
+        let dados = [];
+        let patrimonio = inicial;
+
+        for (let m = 0; m <= meses; m++) {
+          if (m % 12 === 0) {
+            labels.push(`Ano ${m / 12}`);
+            dados.push(patrimonio);
+          }
+          patrimonio = (patrimonio + aporte) * (1 + taxaMensal);
+        }
+        return { labels, dados };
+      }
+    };
+
+    // CAMADA 3: PERSISTÊNCIA LOCAL E RECOVERY
+    const catalogoPadraoB3 = [
+      { ticker: "BBAS3", nome: "Banco do Brasil S.A.", cotacao: 27.50, lpa: 4.50, vpa: 34.00, dpa: 2.80 },
+      { ticker: "PETR4", nome: "Petróleo Brasileiro S.A.", cotacao: 38.20, lpa: 6.10, vpa: 31.00, dpa: 4.20 },
+      { ticker: "VALE3", nome: "Vale S.A.", cotacao: 62.40, lpa: 7.20, vpa: 48.00, dpa: 5.10 },
+      { ticker: "ITUB4", nome: "Itaú Unibanco Holding S.A.", cotacao: 34.10, lpa: 3.80, vpa: 21.00, dpa: 2.10 },
+      { ticker: "B3SA3", nome: "B3 S.A. - Brasil, Bolsa, Balcão", cotacao: 11.50, lpa: 0.95, vpa: 4.20, dpa: 0.65 }
+    ];
+
+    const ServicePersistence = {
+      carregarEstado() {
+        try {
+          const bib = localStorage.getItem('b3_camada_bib');
+          const cart = localStorage.getItem('b3_camada_cart');
+          return {
+            biblioteca: bib ? JSON.parse(bib) : catalogoPadraoB3,
+            carteira: cart ? JSON.parse(cart) : []
+          };
+        } catch (e) {
+          console.error("Erro ao ler persistência local, recuperando padrão:", e);
+          return { biblioteca: catalogoPadraoB3, carteira: [] };
+        }
+      },
+      salvarEstado(estado) {
+        localStorage.setItem('b3_camada_bib', JSON.stringify(estado.biblioteca));
+        localStorage.setItem('b3_camada_cart', JSON.stringify(estado.carteira));
+      },
+      exportarBackup() {
+        const estado = this.carregarEstado();
+        const dataStr = "data:text/json;charset=utf-8," + encodeURIComponent(JSON.stringify(estado, null, 2));
+        const dl = document.createElement('a');
+        dl.setAttribute("href", dataStr);
+        dl.setAttribute("download", `backup_b3_camadas_${new Date().toISOString().slice(0,10)}.json`);
+        document.body.appendChild(dl);
+        dl.click();
+        dl.remove();
+      },
+      importarBackup(e) {
+        const file = e.target.files[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = function(evt) {
+          try {
+            const parsed = JSON.parse(evt.target.result);
+            if (parsed.biblioteca && parsed.carteira) {
+              ServicePersistence.salvarEstado(parsed);
+              UIController.inicializarSelect();
+              alert('Backup restaurado com sucesso na camada de persistência!');
+              UIController.mudarAba('valuation');
+            } else {
+              alert('Ficheiro de backup com estrutura incompatível.');
+            }
+          } catch (err) {
+            alert('Erro ao processar arquivo JSON.');
+          }
+        };
+        reader.readAsText(file);
+      }
+    };
+
+    // CONTROLADOR DA INTERFACE (CAMADA 1)
+    let chartInstancia = null;
+    const UIController = {
+      mudarAba(aba) {
+        ['valuation', 'fiis', 'fiagros', 'biblioteca', 'carteira', 'simulador'].forEach(v => {
+          document.getElementById(`view-${v}`).classList.add('hidden');
+          const btn = document.getElementById(`btn-${v}`);
+          if (btn) btn.className = "px-4 py-2 rounded-lg text-xs font-semibold whitespace-nowrap bg-slate-800 text-slate-300 hover:bg-slate-700 transition";
+        });
+        document.getElementById(`view-${aba}`).classList.remove('hidden');
+        const activeBtn = document.getElementById(`btn-${aba}`);
+        if (activeBtn) activeBtn.className = "px-4 py-2 rounded-lg text-xs font-semibold whitespace-nowrap bg-blue-600 text-white transition";
+
+        if (aba === 'biblioteca') this.renderizarBiblioteca();
+        if (aba === 'carteira') this.renderizarCarteira();
+        if (aba === 'simulador') this.executarSimulador();
+      },
+      inicializarSelect() {
+        const estado = ServicePersistence.carregarEstado();
+        const sel = document.getElementById('select-acao');
+        sel.innerHTML = '<option value="">-- Selecionar Ativo --</option>';
+        estado.biblioteca.forEach(a => {
+          const opt = document.createElement('option');
+          opt.value = a.ticker;
+          opt.textContent = `${a.ticker} - ${a.nome}`;
+          sel.appendChild(opt);
+        });
+      },
+      carregarAtivoValuation() {
+        const ticker = document.getElementById('select-acao').value;
+        const estado = ServicePersistence.carregarEstado();
+        const ativo = estado.biblioteca.find(a => a.ticker === ticker);
+        if (!ativo) return;
+
+        document.getElementById('val-ticker').value = ativo.ticker;
+        document.getElementById('val-preco').value = ativo.cotacao;
+        document.getElementById('val-lpa').value = ativo.lpa;
+        document.getElementById('val-vpa').value = ativo.vpa;
+        document.getElementById('val-dpa').value = ativo.dpa;
+        this.processarValuation();
+      },
+      processarValuation() {
+        const preco = parseFloat(document.getElementById('val-preco').value);
+        const lpa = parseFloat(document.getElementById('val-lpa').value);
+        const vpa = parseFloat(document.getElementById('val-vpa').value);
+        const dpa = parseFloat(document.getElementById('val-dpa').value);
+        const yieldAlvo = parseFloat(document.getElementById('val-yield').value) || 6.0;
+
+        const graham = ServiceCalculation.calcularGraham(lpa, vpa);
+        const bazin = ServiceCalculation.calcularBazin(dpa, yieldAlvo);
+        const ind = ServiceCalculation.calcularIndicadores(preco, lpa, vpa, dpa);
+
+        document.getElementById('res-graham').textContent = graham !== null ? `R$ ${graham.toFixed(2)}` : 'Inaplicável (LPA/VPA ≤ 0)';
+        document.getElementById('res-bazin').textContent = bazin !== null ? `R$ ${bazin.toFixed(2)}` : 'Inaplicável (Sem Proventos)';
+        document.getElementById('res-dy').textContent = ind.dy !== null ? `${ind.dy.toFixed(2)}%` : '—';
+        document.getElementById('res-pl').textContent = ind.pl !== null ? `${ind.pl.toFixed(1)}x` : 'N/A';
+        document.getElementById('res-pvp').textContent = ind.pvp !== null ? `${ind.pvp.toFixed(2)}x` : 'N/A';
+
+        const diag = document.getElementById('val-diagnostico');
+        if (graham !== null && !isNaN(preco) && preco <= graham) {
+          diag.className = "p-3 rounded-xl bg-emerald-950 bg-opacity-40 border border-emerald-500 text-emerald-400 text-xs font-semibold mb-4";
+          diag.textContent = "Excelente Margem de Segurança Fundamentalista!";
+        } else {
+          diag.className = "p-3 rounded-xl bg-amber-950 bg-opacity-40 border border-amber-500 text-amber-400 text-xs font-semibold mb-4";
+          diag.textContent = "Cotação atual acima do Preço Justo ou dados insuficientes.";
+        }
+      },
+      selecionarFII(mod) {
+        document.getElementById('fii-tijolo').className = mod === 'tijolo' ? "p-3 rounded-xl border border-blue-500 bg-blue-600 text-xs font-bold text-white" : "p-3 rounded-xl border border-slate-700 bg-[#0b0e17] text-xs font-bold text-slate-400";
+        document.getElementById('fii-papel').className = mod === 'papel' ? "p-3 rounded-xl border border-blue-500 bg-blue-600 text-xs font-bold text-white" : "p-3 rounded-xl border border-slate-700 bg-[#0b0e17] text-xs font-bold text-slate-400";
+        const painel = document.getElementById('painel-fii-detalhes');
+        if (mod === 'tijolo') {
+          painel.innerHTML = `<p class='font-bold text-white'>FII de Tijolo (Imóveis Reais):</p>• Vacância Física e Financeira<br>• Cap Rate (Retorno Operacional Líquido)<br>• Concentração de Inquilinos e Contratos Típicos/Atípicos`;
+        } else {
+          painel.innerHTML = `<p class='font-bold text-white'>FII de Papel (CRIs):</p>• Indexadores predominantes (IPCA+ / CDI+)<br>• Taxa média ponderada da carteira de CRI<br>• LTV Médio e Garantias das Operações`;
+        }
+      },
+      renderizarBiblioteca() {
+        const termo = document.getElementById('input-busca-bib').value.toLowerCase();
+        const estado = ServicePersistence.carregarEstado();
+        const corpo = document.getElementById('tabela-biblioteca-corpo');
+        corpo.innerHTML = '';
+        const filtrados = estado.biblioteca.filter(a => a.ticker.toLowerCase().includes(termo) || a.nome.toLowerCase().includes(termo));
+        
+        document.getElementById('contador-ativos').textContent = `Total: ${estado.biblioteca.length} | Filtrados: ${filtrados.length}`;
+
+        filtrados.forEach(a => {
+          const tr = document.createElement('tr');
+          tr.className = "hover:bg-slate-800 transition";
+          tr.innerHTML = `
+            <td class="p-3 font-bold text-white">${a.ticker}</td>
+            <td class="p-3 text-slate-300">${a.nome}</td>
+            <td class="p-3 text-slate-300">R$ ${a.cotacao.toFixed(2)}</td>
+            <td class="p-3 text-slate-300">R$ ${a.lpa.toFixed(2)}</td>
+            <td class="p-3 text-slate-300">R$ ${a.vpa.toFixed(2)}</td>
+            <td class="p-3"><button onclick="UIController.analisarAtivo('${a.ticker}')" class="text-blue-400 hover:underline">Valuation</button></td>
+          `;
+          corpo.appendChild(tr);
+        });
+      },
+      analisarAtivo(ticker) {
+        document.getElementById('select-acao').value = ticker;
+        this.carregarAtivoValuation();
+        this.mudarAba('valuation');
+      },
+      adicionarAtivoValuationNaCarteira() {
+        const ticker = document.getElementById('val-ticker').value.toUpperCase();
+        const preco = parseFloat(document.getElementById('val-preco').value) || 0;
+        if (!ticker) return alert('Ativo inválido.');
+        
+        let estado = ServicePersistence.carregarEstado();
+        let pos = estado.carteira.find(p => p.ticker === ticker);
+        if (pos) {
+          pos.qtd += 100;
+        } else {
+          estado.carteira.push({ ticker, qtd: 100, pm: preco });
+        }
+        ServicePersistence.salvarEstado(estado);
+        alert(`100 cotas de ${ticker} adicionadas com sucesso à carteira!`);
+        this.mudarAba('carteira');
+      },
+      adicionarPosicaoCarteira() {
+        const ticker = document.getElementById('cart-ticker').value.toUpperCase();
+        const qtd = parseInt(document.getElementById('cart-qtd').value) || 0;
+        const pm = parseFloat(document.getElementById('cart-pm').value) || 0;
+        if (!ticker || qtd <= 0 || pm <= 0) return alert('Preencha todos os campos da carteira corretamente.');
+
+        let estado = ServicePersistence.carregarEstado();
+        let pos = estado.carteira.find(p => p.ticker === ticker);
+        if (pos) {
+          const custoAntigo = pos.qtd * pos.pm;
+          const custoNovo = qtd * pm;
+          pos.qtd += qtd;
+          pos.pm = (custoAntigo + custoNovo) / pos.qtd;
+        } else {
+          estado.carteira.push({ ticker, qtd, pm });
+        }
+        ServicePersistence.salvarEstado(estado);
+        document.getElementById('cart-ticker').value = '';
+        document.getElementById('cart-qtd').value = '';
+        document.getElementById('cart-pm').value = '';
+        this.renderizarCarteira();
+      },
+      renderizarCarteira() {
+        const estado = ServicePersistence.carregarEstado();
+        const corpo = document.getElementById('tabela-carteira-corpo');
+        corpo.innerHTML = '';
+        let invTotal = 0, atualTotal = 0;
+
+        estado.carteira.forEach((p, idx) => {
+          const ativoBib = estado.biblioteca.find(a => a.ticker === p.ticker);
+          const cotacao = ativoBib ? ativoBib.cotacao : p.pm;
+          const inv = p.qtd * p.pm;
+          const atual = p.qtd * cotacao;
+          const rent = inv > 0 ? ((atual - inv) / inv) * 100 : 0;
+
+          invTotal += inv;
+          atualTotal += atual;
+
+          const tr = document.createElement('tr');
+          tr.className = "hover:bg-slate-800 transition";
+          tr.innerHTML = `
+            <td class="p-3 font-bold text-white">${p.ticker}</td>
+            <td class="p-3 text-slate-300">${p.qtd}</td>
+            <td class="p-3 text-slate-300">R$ ${p.pm.toFixed(2)}</td>
+            <td class="p-3 text-slate-300">R$ ${cotacao.toFixed(2)}</td>
+            <td class="p-3 text-slate-300">R$ ${atual.toFixed(2)}</td>
+            <td class="p-3 font-semibold ${rent >= 0 ? 'text-emerald-400' : 'text-rose-400'}">${rent.toFixed(2)}%</td>
+            <td class="p-3"><button onclick="UIController.removerPosicao(${idx})" class="text-rose-400 hover:underline">Remover</button></td>
+          `;
+          corpo.appendChild(tr);
+        });
+
+        document.getElementById('cart-inv').textContent = `R$ ${invTotal.toFixed(2)}`;
+        document.getElementById('cart-atual').textContent = `R$ ${atualTotal.toFixed(2)}`;
+        document.getElementById('cart-prov').textContent = `R$ ${(atualTotal * 0.085).toFixed(2)}`;
+      },
+      removerPosicao(idx) {
+        let estado = ServicePersistence.carregarEstado();
+        estado.carteira.splice(idx, 1);
+        ServicePersistence.salvarEstado(estado);
+        this.renderizarCarteira();
+      },
+      executarSimulador() {
+        const inicial = parseFloat(document.getElementById('sim-inicial').value) || 0;
+        const aporte = parseFloat(document.getElementById('sim-aporte').value) || 0;
+        const taxaAnual = parseFloat(document.getElementById('sim-taxa').value) || 10;
+        const anos = parseInt(document.getElementById('sim-anos').value) || 10;
+
+        const resultado = ServiceCalculation.calcularJurosCompostos(inicial, aporte, taxaAnual, anos);
+
+        const ctx = document.getElementById('graficoSimulador').getContext('2d');
+        if (chartInstancia) chartInstancia.destroy();
+
+        chartInstancia = new Chart(ctx, {
+          type: 'line',
+          data: {
+            labels: resultado.labels,
+            datasets: [{
+              label: 'Patrimônio Acumulado (R$)',
+              data: resultado.dados,
+              borderColor: '#3b82f6',
+              backgroundColor: 'rgba(59, 130, 246, 0.1)',
+              fill: true,
+              tension: 0.3
+            }]
+          },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: { legend: { labels: { color: '#cbd5e1' } } },
+            scales: {
+              x: { ticks: { color: '#64748b' }, grid: { color: '#1e293b' } },
+              y: { ticks: { color: '#64748b' }, grid: { color: '#1e293b' } }
+            }
+          }
+        });
+      }
+    };
+
+    window.onload = function() {
+      UIController.inicializarSelect();
+      UIController.selecionarFII('tijolo');
+      const estado = ServicePersistence.carregarEstado();
+      if (estado.biblioteca.length > 0) {
+        document.getElementById('select-acao').value = estado.biblioteca[0].ticker;
+        UIController.carregarAtivoValuation();
+      }
+    };
+  </script>
+</body>
+</html>
+```

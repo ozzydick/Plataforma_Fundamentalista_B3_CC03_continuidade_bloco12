@@ -1,0 +1,23 @@
+{
+  "status": "PASS",
+  "ambiente": "Chromium headless real, Worker dedicado",
+  "arquivo": "COTAHIST_A2026.ZIP",
+  "sha256": "113cb2b25d882269f91ea7966006502c3062d01367b5dcbd82c457ae356bcc0d",
+  "tamanhoComprimidoBytes": 90114517,
+  "tempoSegundos": 33.4,
+  "limiteMemoriaConfiguradoBytes": 268435456,
+  "tamanhoBlocoLeituraBytes": 262144,
+  "tamanhoBatchLinhas": 1000,
+  "resultado": {
+    "totalRegistrosLidos": 1040,
+    "registrosAceitos": 1040,
+    "registrosRejeitados": 0,
+    "erros": 0,
+    "ativosReconciliados": ["BBAS3", "HGLG11", "ITUB4", "MXRF11", "SNAG11"],
+    "pendenciasCorrespondencia": 0,
+    "blocosProcessados": 13125,
+    "buffersTemporariosLiberados": 16492,
+    "cancelado": false
+  },
+  "notaMemoria": "A métrica picoMemoriaBytes=196608 refere-se à métrica interna do streaming; performance.memory não estava disponível e o valor não representa o heap total do navegador."
+}

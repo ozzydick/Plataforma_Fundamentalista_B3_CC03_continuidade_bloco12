@@ -1,0 +1,8 @@
+{
+  "status": "PASS",
+  "ambiente": "Chromium headless real, Worker dedicado criado via Blob URL",
+  "origemCodigo": "src/services/importacaoBasesPublicas/importacaoBasesPublicas.worker.ts e dependências atuais, transpilados temporariamente com TypeScript 5.8.3 para executar isoladamente no navegador",
+  "protocolo": "PROCESSAR -> RESULTADO",
+  "entrada": {"arquivos": [], "bibliotecaAtual": [], "modoHomologacao": true},
+  "resultado": "RESULTADO válido recebido; Worker terminado e URL revogada"
+}

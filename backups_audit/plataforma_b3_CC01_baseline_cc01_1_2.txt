@@ -1,0 +1,2098 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Plataforma Fundamentalista B3 — Checkpoint CC01.1</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='24' fill='%230b0e17'/><path d='M25 65 L43 47 L53 57 L75 30' fill='none' stroke='%2310b981' stroke-width='8' stroke-linecap='round' stroke-linejoin='round'/></svg>">
+  <style>
+    /* RESET & DESIGN SYSTEM: Dark Financial Premium */
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background-color: #0b0e17;
+      color: #f8fafc;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      line-height: 1.5;
+    }
+    .card-bg { background-color: #121824; border: 1px solid #1e293b; border-radius: 1rem; }
+    .input-custom {
+      background-color: #0b0e17;
+      border: 1px solid #334155;
+      color: #f8fafc;
+      padding: 0.5rem 0.75rem;
+      border-radius: 0.75rem;
+      font-size: 0.875rem;
+      width: 100%;
+      outline: none;
+      transition: border-color 0.15s ease;
+    }
+    .input-custom:focus { border-color: #3b82f6; box-shadow: 0 0 0 1px #3b82f6; }
+    .btn-primary {
+      background-color: #2563eb;
+      color: #ffffff;
+      font-weight: 700;
+      font-size: 0.75rem;
+      padding: 0.65rem 1rem;
+      border-radius: 0.75rem;
+      border: none;
+      cursor: pointer;
+      transition: background-color 0.15s ease;
+    }
+    .btn-primary:hover { background-color: #1d4ed8; }
+    .btn-secondary {
+      background-color: #1e293b;
+      color: #cbd5e1;
+      font-weight: 600;
+      font-size: 0.75rem;
+      padding: 0.5rem 0.85rem;
+      border-radius: 0.5rem;
+      border: 1px solid #334155;
+      cursor: pointer;
+      transition: all 0.15s ease;
+      display: inline-flex;
+      align-items: center;
+      gap: 0.35rem;
+    }
+    .btn-secondary:hover { background-color: #334155; color: #ffffff; }
+    .btn-danger {
+      background-color: #e11d48;
+      color: #ffffff;
+      font-weight: 700;
+      font-size: 0.75rem;
+      padding: 0.5rem 0.85rem;
+      border-radius: 0.5rem;
+      border: none;
+      cursor: pointer;
+    }
+    .btn-danger:hover { background-color: #be123c; }
+    .badge {
+      display: inline-block;
+      padding: 0.15rem 0.5rem;
+      border-radius: 9999px;
+      font-size: 0.625rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+    }
+    .badge-success { background-color: rgba(16, 185, 129, 0.15); border: 1px solid #10b981; color: #34d399; }
+    .badge-warning { background-color: rgba(245, 158, 11, 0.15); border: 1px solid #f59e0b; color: #fbbf24; }
+    .badge-danger { background-color: rgba(225, 29, 72, 0.15); border: 1px solid #e11d48; color: #fb7185; }
+    .badge-neutral { background-color: #1e293b; border: 1px solid #334155; color: #94a3b8; }
+    
+    /* Layout Helpers */
+    .container { max-width: 80rem; margin: 0 auto; padding: 0 1rem; width: 100%; }
+    .hidden { display: none !important; }
+    .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 1rem; }
+    .grid-3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 1rem; }
+    
+    /* Tables */
+    table { width: 100%; border-collapse: collapse; text-align: left; font-size: 0.75rem; }
+    th { background-color: #0b0e17; color: #94a3b8; text-transform: uppercase; font-weight: 600; padding: 0.75rem 1rem; border-bottom: 1px solid #1e293b; }
+    td { padding: 0.75rem 1rem; border-bottom: 1px solid #1e293b; color: #cbd5e1; }
+    tr:hover td { background-color: rgba(30, 41, 59, 0.4); }
+
+    /* Modals & Toasts */
+    .modal-backdrop {
+      position: fixed; inset: 0; z-index: 1000;
+      background-color: rgba(0, 0, 0, 0.75);
+      backdrop-filter: blur(4px);
+      display: flex; align-items: center; justify-content: center; padding: 1rem;
+    }
+    .modal-content {
+      background-color: #121824; border: 1px solid #334155; border-radius: 1rem;
+      max-width: 32rem; width: 100%; padding: 1.5rem; box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.5);
+    }
+    #toast-container {
+      position: fixed; top: 1rem; right: 1rem; z-index: 2000;
+      display: flex; flex-direction: column; gap: 0.5rem; max-width: 24rem; pointer-events: none;
+    }
+    .toast {
+      pointer-events: auto; padding: 0.85rem 1.25rem; border-radius: 0.75rem;
+      font-size: 0.75rem; font-weight: 600; border: 1px solid; box-shadow: 0 10px 15px -3px rgba(0,0,0,0.5);
+      animation: fadeIn 0.2s ease forwards;
+    }
+    @keyframes fadeIn { from { opacity: 0; transform: translateY(-8px); } to { opacity: 1; transform: translateY(0); } }
+  </style>
+</head>
+<body>
+
+  <!-- TOAST NOTIFICATIONS -->
+  <div id="toast-container"></div>
+
+  <!-- CAMADA 1: INTERFACE PRINCIPAL & CABEÇALHO -->
+  <header style="background-color: rgba(18, 24, 36, 0.95); border-bottom: 1px solid #1e293b; position: sticky; top: 0; z-index: 100; backdrop-filter: blur(8px);">
+    <div class="container" style="padding-top: 0.75rem; padding-bottom: 0.75rem; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 0.75rem;">
+      <div style="display: flex; align-items: center; gap: 0.75rem;">
+        <div style="background-color: rgba(37, 99, 235, 0.2); border: 1px solid #3b82f6; color: #60a5fa; font-weight: 900; font-size: 1.125rem; padding: 0.5rem 0.75rem; border-radius: 0.75rem;">
+          B3
+        </div>
+        <div>
+          <div style="display: flex; align-items: center; gap: 0.5rem;">
+            <h1 style="font-size: 1rem; font-weight: 700; color: #ffffff;">Plataforma Fundamentalista B3</h1>
+            <span class="badge badge-success">CC01.1.2 Confiável &amp; Íntegro</span>
+          </div>
+          <p style="font-size: 0.75rem; color: #94a3b8;">Arquitetura em Camadas | 100% Offline &amp; Resiliente</p>
+        </div>
+      </div>
+
+      <div style="display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap;">
+        <button onclick="UIController.baixarHTMLProprio()" class="btn-secondary" style="background-color: rgba(16, 185, 129, 0.2); border-color: rgba(16, 185, 129, 0.5); color: #34d399;">
+          💾 Baixar .HTML
+        </button>
+        <button onclick="UIController.baixarTXTProprio()" class="btn-secondary">
+          📄 Baixar .TXT
+        </button>
+        <button onclick="UIController.copiarCodigoFonte()" class="btn-secondary" style="background-color: rgba(37, 99, 235, 0.2); border-color: rgba(59, 130, 246, 0.5); color: #60a5fa;">
+          📋 Copiar Código
+        </button>
+        <button onclick="ServicePersistence.exportarBackup()" class="btn-secondary">📥 Backup JSON</button>
+        <label class="btn-secondary" style="cursor: pointer;">
+          📤 Restaurar <input type="file" id="fileRestore" accept=".json" onchange="UIController.handleArquivoBackup(event)" style="display: none;">
+        </label>
+      </div>
+    </div>
+
+    <!-- ABAS DE NAVEGAÇÃO -->
+    <nav class="container" style="display: flex; gap: 0.5rem; overflow-x: auto; padding-bottom: 0.5rem;">
+      <button onclick="UIController.mudarAba('valuation')" id="btn-valuation" class="btn-primary">Valuation de Ações</button>
+      <button onclick="UIController.mudarAba('fiis')" id="btn-fiis" class="btn-secondary">Análise de FIIs</button>
+      <button onclick="UIController.mudarAba('fiagros')" id="btn-fiagros" class="btn-secondary">Análise de FIAGROs</button>
+      <button onclick="UIController.mudarAba('biblioteca')" id="btn-biblioteca" class="btn-secondary">Biblioteca de Ativos</button>
+      <button onclick="UIController.mudarAba('carteira')" id="btn-carteira" class="btn-secondary">Gestão de Carteira</button>
+      <button onclick="UIController.mudarAba('simulador')" id="btn-simulador" class="btn-secondary">Simulador de Aportes</button>
+    </nav>
+  </header>
+
+  <!-- BANNER DE AVISO DE SESSÃO EM MEMÓRIA (CC01.1.2) -->
+  <div id="banner-modo-memoria" class="hidden" style="background-color: rgba(120, 53, 15, 0.95); border-bottom: 1px solid rgba(245, 158, 11, 0.6); color: #fde68a; font-size: 0.75rem; padding: 0.5rem 1rem; text-align: center; font-weight: 600;">
+    ⚠️ Modo temporário: alterações não estão sendo salvas permanentemente neste dispositivo. Exporte um backup para evitar perda de dados.
+  </div>
+
+  <!-- CONTEÚDO PRINCIPAL -->
+  <main class="container" style="padding-top: 1.5rem; padding-bottom: 2rem; flex-grow: 1;">
+
+    <!-- ========================================== -->
+    <!-- ABA: VALUATION DE AÇÕES -->
+    <!-- ========================================== -->
+    <section id="view-valuation" style="display: flex; flex-direction: column; gap: 1.5rem;">
+      <div class="card-bg" style="padding: 1rem 1.25rem; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 1rem;">
+        <div style="flex: 1; min-width: 260px;">
+          <label style="display: block; font-size: 0.75rem; font-weight: 600; color: #94a3b8; margin-bottom: 0.35rem;">
+            Selecionar Ativo da Biblioteca
+          </label>
+          <select id="select-acao" onchange="UIController.carregarAtivoValuation()" class="input-custom"></select>
+        </div>
+        <div style="font-size: 0.75rem; color: #94a3b8; display: flex; align-items: center; gap: 0.5rem;">
+          <span style="display: inline-block; width: 0.625rem; height: 0.625rem; border-radius: 9999px; background-color: #10b981;"></span>
+          <span>Modelos Graham & Bazin com validação matemática estrita</span>
+        </div>
+      </div>
+
+      <div class="grid-2">
+        <!-- Parâmetros -->
+        <div class="card-bg" style="padding: 1.25rem; display: flex; flex-direction: column; gap: 1rem;">
+          <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #1e293b; padding-bottom: 0.5rem;">
+            <h2 style="font-size: 0.875rem; font-weight: 700; color: #ffffff; text-transform: uppercase; letter-spacing: 0.05em;">
+              Parâmetros Fundamentalistas
+            </h2>
+            <button onclick="UIController.limparCamposValuation()" style="background: none; border: none; color: #94a3b8; font-size: 0.75rem; cursor: pointer;">
+              Limpar Campos
+            </button>
+          </div>
+
+          <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem;">
+            <div>
+              <label style="display: block; font-size: 0.75rem; color: #94a3b8; margin-bottom: 0.25rem;">Ticker</label>
+              <input type="text" id="val-ticker" class="input-custom" style="font-weight: 700; text-transform: uppercase;">
+            </div>
+            <div>
+              <label style="display: block; font-size: 0.75rem; color: #94a3b8; margin-bottom: 0.25rem;">Preço Atual (R$)</label>
+              <input type="text" id="val-preco" oninput="UIController.processarValuation()" class="input-custom" placeholder="0.00">
+            </div>
+            <div>
+              <label style="display: block; font-size: 0.75rem; color: #94a3b8; margin-bottom: 0.25rem;">LPA (Lucro por Ação)</label>
+              <input type="text" id="val-lpa" oninput="UIController.processarValuation()" class="input-custom" placeholder="0.00">
+            </div>
+            <div>
+              <label style="display: block; font-size: 0.75rem; color: #94a3b8; margin-bottom: 0.25rem;">VPA (Valor Patrimonial)</label>
+              <input type="text" id="val-vpa" oninput="UIController.processarValuation()" class="input-custom" placeholder="0.00">
+            </div>
+            <div>
+              <label style="display: block; font-size: 0.75rem; color: #94a3b8; margin-bottom: 0.25rem;">Proventos 12M (DPA)</label>
+              <input type="text" id="val-dpa" oninput="UIController.processarValuation()" class="input-custom" placeholder="0.00">
+            </div>
+            <div>
+              <label style="display: block; font-size: 0.75rem; color: #94a3b8; margin-bottom: 0.25rem;">Yield Alvo Bazin (%)</label>
+              <input type="text" id="val-yield" value="6.0" oninput="UIController.processarValuation()" class="input-custom" placeholder="6.0">
+            </div>
+          </div>
+
+          <button onclick="UIController.abrirModalAporteValuation()" class="btn-primary" style="width: 100%; margin-top: 0.5rem;">
+            Adicionar à Carteira com Quantidade & Preço Real
+          </button>
+        </div>
+
+        <!-- Resultados -->
+        <div class="card-bg" style="padding: 1.25rem; display: flex; flex-direction: column; justify-content: space-between; gap: 1rem;">
+          <div>
+            <h2 style="font-size: 0.875rem; font-weight: 700; color: #ffffff; text-transform: uppercase; letter-spacing: 0.05em; border-bottom: 1px solid #1e293b; padding-bottom: 0.5rem; margin-bottom: 0.75rem;">
+              Resultados dos Modelos
+            </h2>
+
+            <div id="val-diagnostico" style="padding: 0.75rem; border-radius: 0.75rem; font-size: 0.75rem; font-weight: 600; margin-bottom: 1rem; border: 1px solid #334155; background-color: rgba(30, 41, 59, 0.4); color: #94a3b8;">
+              Aguardando parâmetros válidos...
+            </div>
+
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem; margin-bottom: 1rem;">
+              <div style="background-color: #0b0e17; padding: 0.85rem; border-radius: 0.75rem; border: 1px solid #1e293b;">
+                <span style="font-size: 0.625rem; color: #94a3b8; text-transform: uppercase; display: block; font-weight: 600;">Preço Justo (Graham)</span>
+                <span id="res-graham" style="font-size: 1.125rem; font-weight: 700; color: #ffffff; display: block; margin-top: 0.25rem;">—</span>
+                <span id="res-graham-margem" style="font-size: 0.75rem; font-weight: 600;"></span>
+              </div>
+              <div style="background-color: #0b0e17; padding: 0.85rem; border-radius: 0.75rem; border: 1px solid #1e293b;">
+                <span style="font-size: 0.625rem; color: #94a3b8; text-transform: uppercase; display: block; font-weight: 600;">Preço Teto (Bazin)</span>
+                <span id="res-bazin" style="font-size: 1.125rem; font-weight: 700; color: #ffffff; display: block; margin-top: 0.25rem;">—</span>
+                <span id="res-bazin-margem" style="font-size: 0.75rem; font-weight: 600;"></span>
+              </div>
+            </div>
+
+            <div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.5rem; text-align: center;">
+              <div style="background-color: #0b0e17; padding: 0.65rem; border-radius: 0.75rem; border: 1px solid #1e293b;">
+                <span style="font-size: 0.625rem; color: #94a3b8; display: block;">Dividend Yield</span>
+                <span id="res-dy" style="font-weight: 700; color: #ffffff; font-size: 0.875rem;">—</span>
+              </div>
+              <div style="background-color: #0b0e17; padding: 0.65rem; border-radius: 0.75rem; border: 1px solid #1e293b;">
+                <span style="font-size: 0.625rem; color: #94a3b8; display: block;">P/L</span>
+                <span id="res-pl" style="font-weight: 700; color: #ffffff; font-size: 0.875rem;">—</span>
+              </div>
+              <div style="background-color: #0b0e17; padding: 0.65rem; border-radius: 0.75rem; border: 1px solid #1e293b;">
+                <span style="font-size: 0.625rem; color: #94a3b8; display: block;">P/VP</span>
+                <span id="res-pvp" style="font-weight: 700; color: #ffffff; font-size: 0.875rem;">—</span>
+              </div>
+            </div>
+          </div>
+
+          <div style="font-size: 0.625rem; color: #64748b; padding-top: 0.5rem; border-top: 1px solid #1e293b;">
+            * Graham exige LPA & VPA > 0. Bazin exige DPA > 0 e Yield Alvo > 0. Parsing numérico estrito (rejeita NaN e entradas alfanuméricas).
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ========================================== -->
+    <!-- ABA: ANÁLISE DE FIIS -->
+    <!-- ========================================== -->
+    <section id="view-fiis" class="hidden" style="display: flex; flex-direction: column; gap: 1.5rem;">
+      <div class="card-bg" style="padding: 1.5rem; max-width: 48rem; margin: 0 auto; width: 100%; display: flex; flex-direction: column; gap: 1rem;">
+        <h2 style="font-size: 1rem; font-weight: 700; color: #ffffff;">Módulo Especializado: Análise de FIIs</h2>
+        <p style="font-size: 0.75rem; color: #94a3b8;">Critérios e fundamentos segregados por modalidade do fundo:</p>
+        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem;">
+          <button onclick="UIController.selecionarFII('tijolo')" id="fii-tijolo" class="btn-primary" style="padding: 0.75rem;">🏢 FII de Tijolo (Imóveis)</button>
+          <button onclick="UIController.selecionarFII('papel')" id="fii-papel" class="btn-secondary" style="padding: 0.75rem; justify-content: center;">📄 FII de Papel (CRIs)</button>
+        </div>
+        <div id="painel-fii-detalhes" style="background-color: #0b0e17; padding: 1.25rem; border-radius: 0.75rem; border: 1px solid #1e293b; font-size: 0.75rem; color: #cbd5e1; line-height: 1.7;"></div>
+      </div>
+    </section>
+
+    <!-- ========================================== -->
+    <!-- ABA: ANÁLISE DE FIAGROS -->
+    <!-- ========================================== -->
+    <section id="view-fiagros" class="hidden" style="display: flex; flex-direction: column; gap: 1.5rem;">
+      <div class="card-bg" style="padding: 1.5rem; max-width: 48rem; margin: 0 auto; width: 100%; display: flex; flex-direction: column; gap: 1rem;">
+        <h2 style="font-size: 1rem; font-weight: 700; color: #ffffff;">Módulo Especializado: Análise de FIAGROs</h2>
+        <p style="font-size: 0.75rem; color: #94a3b8;">Metodologia própria para o agronegócio e direitos creditórios (CRAs):</p>
+        <div style="background-color: #0b0e17; padding: 1.25rem; border-radius: 0.75rem; border: 1px solid #1e293b; font-size: 0.75rem; color: #cbd5e1; line-height: 1.7;">
+          <strong style="color: #fbbf24; display: block; margin-bottom: 0.5rem;">Pilares Analíticos para Cadeias Agroindustriais:</strong>
+          • <strong>Estrutura de Lastro</strong>: CRAs corporativos, revendas de insumos ou cooperativas agropecuárias.<br>
+          • <strong>Risco Climático e Safra</strong>: Impacto da quebra de safra ou volatilidade de commodities sobre a capacidade de pagamento.<br>
+          • <strong>Garantias Rurais</strong>: Alienação fiduciária de terras agrícolas, penhor de safra e aval dos sócios.<br>
+          • <strong>Inadimplência e Renegociações</strong>: Histórico de prorrogação de vencimentos no relatório gerencial.
+        </div>
+      </div>
+    </section>
+
+    <!-- ========================================== -->
+    <!-- ABA: BIBLIOTECA DE ATIVOS -->
+    <!-- ========================================== -->
+    <section id="view-biblioteca" class="hidden" style="display: flex; flex-direction: column; gap: 1.5rem;">
+      <div class="card-bg" style="padding: 1rem 1.25rem; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 1rem;">
+        <div style="display: flex; gap: 0.75rem; flex-wrap: wrap; flex: 1;">
+          <input type="text" id="input-busca-bib" oninput="UIController.renderizarBiblioteca()" placeholder="Pesquisar por Ticker ou Nome..." class="input-custom" style="max-width: 18rem;">
+          <select id="select-filtro-classe" onchange="UIController.renderizarBiblioteca()" class="input-custom" style="max-width: 10rem;">
+            <option value="TODOS">Todas as Classes</option>
+            <option value="AÇÃO">Ações B3</option>
+            <option value="FII">FIIs</option>
+            <option value="FIAGRO">FIAGROs</option>
+          </select>
+        </div>
+        <div style="display: flex; align-items: center; gap: 1rem;">
+          <div id="contador-ativos" style="font-size: 0.75rem; color: #94a3b8; font-weight: 500;"></div>
+          <button onclick="UIController.abrirModalNovoAtivo()" class="btn-primary" style="padding: 0.5rem 0.85rem;">+ Novo Ativo</button>
+        </div>
+      </div>
+
+      <div class="card-bg" style="overflow: hidden; border: 1px solid #1e293b;">
+        <div style="overflow-x: auto;">
+          <table>
+            <thead>
+              <tr>
+                <th>Ticker</th>
+                <th>Nome / Razão Social</th>
+                <th>Classe</th>
+                <th>Cotação</th>
+                <th>LPA</th>
+                <th>VPA</th>
+                <th>DPA (12M)</th>
+                <th style="text-align: right;">Ações</th>
+              </tr>
+            </thead>
+            <tbody id="tabela-biblioteca-corpo"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ========================================== -->
+    <!-- ABA: GESTÃO DE CARTEIRA -->
+    <!-- ========================================== -->
+    <section id="view-carteira" class="hidden" style="display: flex; flex-direction: column; gap: 1.5rem;">
+      <div class="grid-3">
+        <div class="card-bg" style="padding: 1.25rem;">
+          <span style="font-size: 0.75rem; color: #94a3b8; display: block; font-weight: 500;">Custo Total Investido</span>
+          <span id="cart-inv" style="font-size: 1.25rem; font-weight: 700; color: #ffffff; display: block; margin-top: 0.25rem;">R$ 0,00</span>
+          <span id="cart-inv-detalhe" style="font-size: 0.625rem; color: #64748b; margin-top: 0.25rem; display: block;">Custo ponderado total de todas as posições</span>
+        </div>
+        <div class="card-bg" style="padding: 1.25rem;">
+          <span id="cart-atual-titulo" style="font-size: 0.75rem; color: #94a3b8; display: block; font-weight: 500;">Valor de Mercado Calculável</span>
+          <div style="display: flex; justify-content: space-between; align-items: baseline; margin-top: 0.25rem;">
+            <span id="cart-atual" style="font-size: 1.25rem; font-weight: 700; color: #34d399;">R$ 0,00</span>
+            <span id="cart-rent" style="font-size: 0.75rem; font-weight: 700;"></span>
+          </div>
+          <span id="cart-atual-detalhe" style="font-size: 0.625rem; color: #64748b; margin-top: 0.25rem; display: block;">Valor de mercado calculável</span>
+        </div>
+        <div class="card-bg" style="padding: 1.25rem;">
+          <span style="font-size: 0.75rem; color: #94a3b8; display: block; font-weight: 500;">Posições &amp; Cobertura</span>
+          <span id="cart-cobertura" style="font-size: 1.25rem; font-weight: 700; color: #60a5fa; display: block; margin-top: 0.25rem;">0 posições</span>
+          <span id="cart-cobertura-detalhe" style="font-size: 0.625rem; color: #64748b; margin-top: 0.25rem; display: block;">Cotadas vs Sem cotação</span>
+        </div>
+      </div>
+
+      <!-- Alerta de posições sem cotação -->
+      <div id="cart-alerta-sem-cotacao" class="hidden" style="background-color: rgba(120, 53, 15, 0.4); border: 1px solid rgba(245, 158, 11, 0.4); padding: 0.75rem 1rem; border-radius: 0.75rem; font-size: 0.75rem; color: #fde68a;">
+        <strong>Nota de Integridade Patrimonial:</strong> <span id="cart-alerta-texto"></span>
+      </div>
+
+      <div class="card-bg" style="padding: 1.25rem; display: flex; flex-direction: column; gap: 0.75rem;">
+        <h2 style="font-size: 0.875rem; font-weight: 700; color: #ffffff; text-transform: uppercase; letter-spacing: 0.05em;">
+          Registrar Compra na Carteira
+        </h2>
+        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)) 130px; gap: 0.75rem; align-items: flex-end;">
+          <div>
+            <label style="display: block; font-size: 0.625rem; color: #94a3b8; margin-bottom: 0.25rem;">Ticker</label>
+            <input type="text" id="cart-ticker" placeholder="Ex: PETR4" class="input-custom" style="font-weight: 700; text-transform: uppercase;">
+          </div>
+          <div>
+            <label style="display: block; font-size: 0.625rem; color: #94a3b8; margin-bottom: 0.25rem;">Quantidade (Inteiro)</label>
+            <input type="text" id="cart-qtd" placeholder="Qtd (ex: 50)" class="input-custom">
+          </div>
+          <div>
+            <label style="display: block; font-size: 0.625rem; color: #94a3b8; margin-bottom: 0.25rem;">Preço de Compra (R$)</label>
+            <input type="text" id="cart-pm" placeholder="Preço (ex: 38.20)" class="input-custom">
+          </div>
+          <div>
+            <button onclick="UIController.adicionarPosicaoCarteira()" class="btn-primary" style="width: 100%; background-color: #059669;">
+              Registrar
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <div class="card-bg" style="overflow: hidden; border: 1px solid #1e293b;">
+        <div style="overflow-x: auto;">
+          <table>
+            <thead>
+              <tr>
+                <th>Ativo</th>
+                <th>Qtd</th>
+                <th>Preço Médio</th>
+                <th>Cotação Catálogo</th>
+                <th>Total Investido</th>
+                <th>Valor Atual</th>
+                <th>Rentabilidade</th>
+                <th style="text-align: right;">Ações</th>
+              </tr>
+            </thead>
+            <tbody id="tabela-carteira-corpo"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ========================================== -->
+    <!-- ABA: SIMULADOR DE APORTES -->
+    <!-- ========================================== -->
+    <section id="view-simulador" class="hidden" style="display: flex; flex-direction: column; gap: 1.5rem;">
+      <div class="grid-2">
+        <div class="card-bg" style="padding: 1.25rem; display: flex; flex-direction: column; gap: 0.85rem;">
+          <h2 style="font-size: 0.875rem; font-weight: 700; color: #ffffff; text-transform: uppercase; letter-spacing: 0.05em; border-bottom: 1px solid #1e293b; padding-bottom: 0.5rem;">
+            Parâmetros do Simulador
+          </h2>
+          <div>
+            <label style="display: block; font-size: 0.75rem; color: #94a3b8; margin-bottom: 0.25rem;">Patrimônio Inicial (R$)</label>
+            <input type="text" id="sim-inicial" value="10000" oninput="UIController.executarSimulador()" class="input-custom">
+          </div>
+          <div>
+            <label style="display: block; font-size: 0.75rem; color: #94a3b8; margin-bottom: 0.25rem;">Aporte Mensal (R$)</label>
+            <input type="text" id="sim-aporte" value="1000" oninput="UIController.executarSimulador()" class="input-custom">
+          </div>
+          <div>
+            <label style="display: block; font-size: 0.75rem; color: #94a3b8; margin-bottom: 0.25rem;">Taxa de Retorno Anual (%)</label>
+            <input type="text" id="sim-taxa" value="10.0" oninput="UIController.executarSimulador()" class="input-custom">
+            <span id="sim-taxa-mensal" style="font-size: 0.625rem; color: #64748b; margin-top: 0.25rem; display: block;"></span>
+          </div>
+          <div>
+            <label style="display: block; font-size: 0.75rem; color: #94a3b8; margin-bottom: 0.25rem;">Prazo (Anos)</label>
+            <input type="text" id="sim-anos" value="10" oninput="UIController.executarSimulador()" class="input-custom">
+          </div>
+          <div style="display: flex; align-items: center; gap: 0.5rem; padding-top: 0.25rem;">
+            <input type="checkbox" id="sim-chk-inicio" onchange="UIController.executarSimulador()">
+            <label for="sim-chk-inicio" style="font-size: 0.75rem; color: #cbd5e1; cursor: pointer;">Aportes no início do mês</label>
+          </div>
+
+          <div style="border-top: 1px solid #1e293b; padding-top: 0.75rem; display: flex; flex-direction: column; gap: 0.35rem; font-size: 0.75rem;">
+            <div style="display: flex; justify-content: space-between; color: #94a3b8;">
+              <span>Total Aportado:</span>
+              <strong id="sim-total-aportado" style="color: #ffffff;">R$ 0,00</strong>
+            </div>
+            <div style="display: flex; justify-content: space-between; color: #94a3b8;">
+              <span>Juros / Rendimentos:</span>
+              <strong id="sim-rendimentos" style="color: #34d399;">R$ 0,00</strong>
+            </div>
+            <div style="display: flex; justify-content: space-between; color: #cbd5e1; font-weight: 700; border-top: 1px solid #1e293b; padding-top: 0.5rem;">
+              <span>Patrimônio Final:</span>
+              <span id="sim-patrimonio-final" style="color: #60a5fa; font-size: 0.875rem;">R$ 0,00</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="card-bg" style="padding: 1.25rem; display: flex; flex-direction: column; justify-content: space-between;">
+          <h2 style="font-size: 0.875rem; font-weight: 700; color: #ffffff; text-transform: uppercase; letter-spacing: 0.05em; border-bottom: 1px solid #1e293b; padding-bottom: 0.5rem; margin-bottom: 1rem;">
+            Projeção Gráfica
+          </h2>
+          <div style="position: relative; height: 18rem; width: 100%;">
+            <canvas id="graficoSimulador"></canvas>
+          </div>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- MODAL: REGISTRAR COMPRA VALUATION -->
+  <div id="modal-aporte-val" class="modal-backdrop hidden">
+    <div class="modal-content" style="display: flex; flex-direction: column; gap: 1rem;">
+      <h3 id="modal-val-titulo" style="font-size: 1rem; font-weight: 700; color: #ffffff;">Registrar Compra na Carteira</h3>
+      <p style="font-size: 0.75rem; color: #94a3b8;">Informe a quantidade e o preço unitário real para registrar a posição:</p>
+      
+      <div style="display: flex; flex-direction: column; gap: 0.75rem;">
+        <div>
+          <label style="display: block; font-size: 0.75rem; color: #cbd5e1; margin-bottom: 0.25rem;">Quantidade de Cotas (Inteiro > 0)</label>
+          <input type="text" id="modal-val-qtd" value="10" class="input-custom">
+        </div>
+        <div>
+          <label style="display: block; font-size: 0.75rem; color: #cbd5e1; margin-bottom: 0.25rem;">Preço de Execução (R$)</label>
+          <input type="text" id="modal-val-pm" class="input-custom">
+        </div>
+      </div>
+
+      <div style="display: flex; justify-content: flex-end; gap: 0.5rem; margin-top: 0.5rem;">
+        <button onclick="UIController.fecharModalAporteValuation()" class="btn-secondary">Cancelar</button>
+        <button onclick="UIController.confirmarAporteValuation()" class="btn-primary">Confirmar Registro</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: CADASTRAR NOVO ATIVO -->
+  <div id="modal-novo-ativo" class="modal-backdrop hidden">
+    <div class="modal-content" style="display: flex; flex-direction: column; gap: 1rem; max-width: 36rem;">
+      <h3 style="font-size: 1rem; font-weight: 700; color: #ffffff;">Cadastrar Ativo no Catálogo</h3>
+      <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem;">
+        <div>
+          <label style="display: block; font-size: 0.75rem; color: #cbd5e1; margin-bottom: 0.25rem;">Ticker *</label>
+          <input type="text" id="novo-ticker" placeholder="Ex: WEGE3" class="input-custom" style="font-weight: 700; text-transform: uppercase;">
+        </div>
+        <div>
+          <label style="display: block; font-size: 0.75rem; color: #cbd5e1; margin-bottom: 0.25rem;">Classe *</label>
+          <select id="novo-classe" class="input-custom">
+            <option value="AÇÃO">Ação B3</option>
+            <option value="FII">Fundo Imobiliário (FII)</option>
+            <option value="FIAGRO">FIAGRO</option>
+          </select>
+        </div>
+      </div>
+      <div>
+        <label style="display: block; font-size: 0.75rem; color: #cbd5e1; margin-bottom: 0.25rem;">Nome / Razão Social *</label>
+        <input type="text" id="novo-nome" placeholder="Ex: WEG S.A." class="input-custom">
+      </div>
+      <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem;">
+        <div>
+          <label style="display: block; font-size: 0.75rem; color: #cbd5e1; margin-bottom: 0.25rem;">Cotação (R$)</label>
+          <input type="text" id="novo-cotacao" class="input-custom" placeholder="ex: 38.20">
+        </div>
+        <div>
+          <label style="display: block; font-size: 0.75rem; color: #cbd5e1; margin-bottom: 0.25rem;">LPA</label>
+          <input type="text" id="novo-lpa" class="input-custom" placeholder="ex: 4.50">
+        </div>
+      </div>
+      <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem;">
+        <div>
+          <label style="display: block; font-size: 0.75rem; color: #cbd5e1; margin-bottom: 0.25rem;">VPA</label>
+          <input type="text" id="novo-vpa" class="input-custom" placeholder="ex: 34.00">
+        </div>
+        <div>
+          <label style="display: block; font-size: 0.75rem; color: #cbd5e1; margin-bottom: 0.25rem;">DPA (12M)</label>
+          <input type="text" id="novo-dpa" class="input-custom" placeholder="ex: 2.80">
+        </div>
+      </div>
+      <div style="display: flex; justify-content: flex-end; gap: 0.5rem; margin-top: 0.5rem;">
+        <button onclick="UIController.fecharModalNovoAtivo()" class="btn-secondary">Cancelar</button>
+        <button onclick="UIController.salvarNovoAtivo()" class="btn-primary">Salvar no Catálogo</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: CONFIRMAÇÃO DE RESTAURAÇÃO DE BACKUP COM PREVENÇÃO DE XSS -->
+  <div id="modal-restore-confirm" class="modal-backdrop hidden">
+    <div class="modal-content" style="display: flex; flex-direction: column; gap: 1rem; max-width: 34rem;">
+      <h3 style="font-size: 1rem; font-weight: 700; color: #ffffff;">Prévia da Restauração de Backup</h3>
+      <div id="modal-restore-detalhes" style="background-color: #0b0e17; padding: 1rem; border-radius: 0.75rem; border: 1px solid #1e293b; font-size: 0.75rem; color: #cbd5e1; line-height: 1.6;"></div>
+      <div id="modal-restore-inconsistencias" class="hidden" style="background-color: rgba(245, 158, 11, 0.1); border: 1px solid #f59e0b; padding: 0.75rem; border-radius: 0.75rem; font-size: 0.75rem; color: #fbbf24; max-height: 8rem; overflow-y: auto;"></div>
+      <p style="font-size: 0.75rem; color: #fbbf24; font-weight: 600;">
+        Atenção: A confirmação substituirá os registros locais pelos dados deste backup.
+      </p>
+      <div style="display: flex; justify-content: flex-end; gap: 0.5rem;">
+        <button onclick="UIController.fecharModalRestore()" class="btn-secondary">Cancelar</button>
+        <button id="modal-restore-btn-exec" onclick="UIController.executarRestauracao()" class="btn-danger">Confirmar e Restaurar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: CONFIRMAÇÃO GENÉRICA (EXCLUSÕES) -->
+  <div id="modal-confirmacao" class="modal-backdrop hidden">
+    <div class="modal-content" style="display: flex; flex-direction: column; gap: 1rem;">
+      <h3 id="modal-conf-titulo" style="font-size: 1rem; font-weight: 700; color: #ffffff;">Confirmar Ação</h3>
+      <p id="modal-conf-mensagem" style="font-size: 0.75rem; color: #cbd5e1;"></p>
+      <div style="display: flex; justify-content: flex-end; gap: 0.5rem; margin-top: 0.5rem;">
+        <button onclick="UIController.fecharConfirmacao()" class="btn-secondary">Cancelar</button>
+        <button id="modal-conf-btn-exec" class="btn-danger">Excluir</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ========================================== -->
+  <!-- CAMADA 2: SERVIÇOS, VALIDAÇÃO & CÁLCULOS -->
+  <!-- ========================================== -->
+  <script>
+    /* Serviço de Validação e Sanitização Estrita (CC01.1) */
+    const ServiceValidation = {
+      sanitize(str, fallback = '') {
+        if (typeof str !== 'string') return fallback;
+        return str.replace(/[\u0000-\u001F\u007F-\u009F]/g, '').trim();
+      },
+      normalizeTicker(tick) {
+        if (!tick || typeof tick !== 'string') return null;
+        const limpo = tick.toUpperCase().trim();
+        return /^[A-Z][A-Z0-9]{3}[0-9]{1,2}$/.test(limpo) ? limpo : null;
+      },
+      validateClasse(cl) {
+        if (!cl || typeof cl !== 'string') return null;
+        const limpo = cl.toUpperCase().trim();
+        if (limpo === 'AÇÃO' || limpo === 'ACAO') return 'AÇÃO';
+        if (limpo === 'FII') return 'FII';
+        if (limpo === 'FIAGRO') return 'FIAGRO';
+        return null;
+      },
+      parseStrictNumber(val, permitirNegativo = false) {
+        if (val === null || val === undefined) return null;
+        if (typeof val === 'number') {
+          if (isNaN(val) || !isFinite(val)) return null;
+          if (!permitirNegativo && val < 0) return null;
+          return val;
+        }
+        if (typeof val === 'string') {
+          const limpo = val.trim();
+          if (limpo === '') return null;
+          let norm = limpo;
+          const virgulas = (limpo.match(/,/g) || []).length;
+          const pontos = (limpo.match(/\./g) || []).length;
+          if (virgulas === 1 && pontos === 0) {
+            norm = limpo.replace(',', '.');
+          } else if (virgulas > 1 || pontos > 1) {
+            return null;
+          }
+          const regex = permitirNegativo ? /^-?\d+(\.\d+)?$/ : /^\d+(\.\d+)?$/;
+          if (!regex.test(norm)) return null;
+          const n = Number(norm);
+          if (isNaN(n) || !isFinite(n)) return null;
+          if (!permitirNegativo && n < 0) return null;
+          return n;
+        }
+        return null;
+      },
+      parseStrictInteger(val) {
+        if (val === null || val === undefined) return null;
+        if (typeof val === 'number') {
+          if (!Number.isSafeInteger(val) || val <= 0) return null;
+          return val;
+        }
+        if (typeof val === 'string') {
+          const limpo = val.trim();
+          if (!/^\d+$/.test(limpo)) return null;
+          const n = Number(limpo);
+          if (!Number.isSafeInteger(n) || n <= 0) return null;
+          return n;
+        }
+        return null;
+      },
+      validarAtivo(raw) {
+        if (!raw || typeof raw !== 'object') return { valido: false, motivo: 'Registro não é um objeto.' };
+        const ticker = this.normalizeTicker(raw.ticker);
+        if (!ticker) return { valido: false, motivo: `Ticker inválido: "${raw.ticker}".` };
+        const classe = this.validateClasse(raw.classe);
+        if (!classe) return { valido: false, motivo: `Classe inválida para ${ticker}: "${raw.classe}". Aceitas: AÇÃO, FII, FIAGRO.` };
+        const nome = this.sanitize(raw.nome);
+        if (!nome) return { valido: false, motivo: `Nome do ativo ${ticker} não pode ser vazio.` };
+        const cotacao = this.parseStrictNumber(raw.cotacao, false);
+        if (cotacao === null) return { valido: false, motivo: `Cotação de ${ticker} inválida.` };
+        const lpa = this.parseStrictNumber(raw.lpa, true);
+        if (lpa === null) return { valido: false, motivo: `LPA de ${ticker} inválido.` };
+        const vpa = this.parseStrictNumber(raw.vpa, true);
+        if (vpa === null) return { valido: false, motivo: `VPA de ${ticker} inválido.` };
+        const dpa = this.parseStrictNumber(raw.dpa, false);
+        if (dpa === null) return { valido: false, motivo: `DPA de ${ticker} inválido.` };
+
+        return {
+          valido: true,
+          ativo: {
+            ticker,
+            nome,
+            classe,
+            cotacao,
+            lpa,
+            vpa,
+            dpa,
+            origem: this.sanitize(raw.origem, 'Manual B3'),
+            dataReferencia: this.sanitize(raw.dataReferencia, new Date().toISOString().slice(0, 10))
+          }
+        };
+      },
+      validarPosicao(raw, idsVistos) {
+        if (!raw || typeof raw !== 'object') return { valido: false, gerouNovoId: false, motivo: 'Posição não é um objeto.' };
+        const ticker = this.normalizeTicker(raw.ticker);
+        if (!ticker) return { valido: false, gerouNovoId: false, motivo: `Ticker de posição inválido: "${raw.ticker}".` };
+        const qtd = this.parseStrictInteger(raw.qtd);
+        if (qtd === null) return { valido: false, gerouNovoId: false, motivo: `Quantidade para ${ticker} deve ser inteiro positivo.` };
+        const pm = this.parseStrictNumber(raw.pm, false);
+        if (pm === null || pm <= 0) return { valido: false, gerouNovoId: false, motivo: `Preço médio para ${ticker} deve ser > 0.` };
+
+        let id = this.sanitize(raw.id);
+        let gerouNovoId = false;
+        if (!id) {
+          const uuid = (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function')
+            ? crypto.randomUUID()
+            : `pos_${ticker}_${Date.now()}_${Math.random().toString(36).substring(2, 8)}`;
+          id = uuid;
+          gerouNovoId = true;
+        } else if (idsVistos && idsVistos.has(id)) {
+          return { valido: false, gerouNovoId: false, motivo: `Identificador duplicado detectado na posição: ${id}` };
+        }
+
+        return {
+          valido: true,
+          gerouNovoId,
+          posicao: {
+            id,
+            ticker,
+            qtd,
+            pm,
+            dataRegistro: this.sanitize(raw.dataRegistro, new Date().toISOString().slice(0, 10)),
+            observacao: this.sanitize(raw.observacao, '')
+          }
+        };
+      },
+      validarBackup(raw) {
+        if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+          return {
+            valido: false,
+            erro: 'Arquivo JSON inválido. O conteúdo deve ser um objeto JSON formatado.',
+            totalBib: 0,
+            totalCart: 0,
+            inconsistencias: ['Conteúdo não é objeto JSON válido']
+          };
+        }
+
+        // 1. Identificador exato da aplicação
+        const app = this.sanitize(raw.app);
+        if (app !== 'Plataforma Fundamentalista B3') {
+          return {
+            valido: false,
+            erro: 'Identificador de aplicação inválido ou ausente ("app"). O arquivo de backup deve pertencer exclusivamente à "Plataforma Fundamentalista B3".',
+            totalBib: 0,
+            totalCart: 0,
+            inconsistencias: [`Campo "app" inválido: "${raw.app}"`]
+          };
+        }
+
+        // 2. Versão autorizada
+        const rawVer = raw.version || raw.schemaVersion;
+        const versoesAceitas = ['1.0.0-CC01.2', '1.0.0-CC01.1', '1.0.0-CC01', '1.0.0', '1.0', 1];
+        if (!versoesAceitas.includes(rawVer)) {
+          return {
+            valido: false,
+            erro: `Versão de backup incompatível ou desconhecida: "${rawVer}". Versões aceitas: ${versoesAceitas.join(', ')}.`,
+            totalBib: 0,
+            totalCart: 0,
+            inconsistencias: [`Versão "${rawVer}" não autorizada`]
+          };
+        }
+
+        // 3. Data de exportação ISO 8601
+        const rawExp = raw.exportedAt || raw.dataExportacao;
+        const isoRegex = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,3})?(Z|[+-]\d{2}:\d{2})$/;
+        if (typeof rawExp !== 'string' || !isoRegex.test(rawExp) || isNaN(Date.parse(rawExp))) {
+          return {
+            valido: false,
+            erro: 'Data de exportação ausente ou inválida no cabeçalho do arquivo de backup (formato ISO 8601 obrigatório).',
+            totalBib: 0,
+            totalCart: 0,
+            inconsistencias: [`Data de exportação inválida: "${rawExp}"`]
+          };
+        }
+
+        // 4. Arrays obrigatórios
+        if (raw.biblioteca === undefined && raw.b3_bib === undefined && raw.b3_camada_bib === undefined) {
+          return {
+            valido: false,
+            erro: 'Propriedade obrigatória "biblioteca" ausente no arquivo de backup. O backup não pode ser aceito.',
+            totalBib: 0,
+            totalCart: 0,
+            inconsistencias: ['Propriedade "biblioteca" ausente no objeto raiz']
+          };
+        }
+        if (raw.carteira === undefined && raw.b3_cart === undefined && raw.b3_camada_cart === undefined) {
+          return {
+            valido: false,
+            erro: 'Propriedade obrigatória "carteira" ausente no arquivo de backup. O backup não pode ser aceito.',
+            totalBib: 0,
+            totalCart: 0,
+            inconsistencias: ['Propriedade "carteira" ausente no objeto raiz']
+          };
+        }
+
+        const rawBib = raw.biblioteca ?? raw.b3_bib ?? raw.b3_camada_bib;
+        const rawCart = raw.carteira ?? raw.b3_cart ?? raw.b3_camada_cart;
+
+        if (!Array.isArray(rawBib) || !Array.isArray(rawCart)) {
+          return {
+            valido: false,
+            erro: 'As propriedades "biblioteca" e "carteira" devem ser arrays.',
+            totalBib: 0,
+            totalCart: 0,
+            inconsistencias: ['Biblioteca ou Carteira não são arrays']
+          };
+        }
+
+        const bibValida = [];
+        const inconsistencias = [];
+        const tickersVistos = new Set();
+
+        rawBib.forEach((item, idx) => {
+          const res = this.validarAtivo(item);
+          if (res.valido && res.ativo) {
+            if (tickersVistos.has(res.ativo.ticker)) {
+              inconsistencias.push(`Item ${idx + 1} da biblioteca: Ticker duplicado ${res.ativo.ticker}.`);
+            } else {
+              tickersVistos.add(res.ativo.ticker);
+              bibValida.push(res.ativo);
+            }
+          } else {
+            inconsistencias.push(`Item ${idx + 1} da biblioteca: ${res.motivo || 'Registro inválido'}`);
+          }
+        });
+
+        const cartValida = [];
+        const idsVistos = new Set();
+        rawCart.forEach((item, idx) => {
+          const res = this.validarPosicao(item, idsVistos);
+          if (res.valido && res.posicao) {
+            idsVistos.add(res.posicao.id);
+            cartValida.push(res.posicao);
+          } else {
+            inconsistencias.push(`Item ${idx + 1} da carteira: ${res.motivo || 'Registro inválido'}`);
+          }
+        });
+
+        if (inconsistencias.length > 0) {
+          return {
+            valido: false,
+            erro: `O arquivo de backup contém inconsistências críticas (${inconsistencias.length} registros inválidos) e foi rejeitado para proteger seus dados.`,
+            totalBib: rawBib.length,
+            totalCart: rawCart.length,
+            inconsistencias
+          };
+        }
+
+        return {
+          valido: true,
+          totalBib: rawBib.length,
+          totalCart: rawCart.length,
+          inconsistencias: [],
+          dados: {
+            app,
+            version: this.sanitize(String(rawVer)),
+            exportedAt: this.sanitize(rawExp),
+            biblioteca: bibValida,
+            carteira: cartValida
+          }
+        };
+      }
+    };
+
+    /* Serviço de Cálculos Financeiros */
+    const ServiceCalculation = {
+      calcularGraham(lpa, vpa, cotacao) {
+        if (lpa <= 0 || vpa <= 0) return { precoJusto: null, margem: null };
+        const produto = 22.5 * lpa * vpa;
+        if (produto <= 0) return { precoJusto: null, margem: null };
+        const precoJusto = Math.sqrt(produto);
+        const margem = (cotacao > 0) ? ((precoJusto - cotacao) / precoJusto) * 100 : null;
+        return { precoJusto, margem };
+      },
+      calcularBazin(dpa, yieldAlvo, cotacao) {
+        if (dpa <= 0 || yieldAlvo <= 0) return { precoTeto: null, margem: null };
+        const precoTeto = dpa / (yieldAlvo / 100);
+        const margem = (cotacao > 0) ? ((precoTeto - cotacao) / precoTeto) * 100 : null;
+        return { precoTeto, margem };
+      },
+      calcularIndicadores(preco, lpa, vpa, dpa) {
+        return {
+          dy: (preco > 0 && dpa > 0) ? (dpa / preco) * 100 : null,
+          pl: (preco > 0 && lpa !== 0) ? preco / lpa : null,
+          pvp: (preco > 0 && vpa !== 0) ? preco / vpa : null
+        };
+      },
+      calcularJurosCompostos(inicial, aporte, taxaAnual, anos, aporteNoInicio = false) {
+        if (!Number.isFinite(inicial) || !Number.isFinite(aporte) || !Number.isFinite(taxaAnual) || !Number.isFinite(anos) || anos <= 0) {
+          return { valido: false, erro: 'Parâmetros inválidos.', labels: [], dadosPatrimonio: [], dadosInvestido: [], patrimonioFinal: 0, totalAportado: 0, rendimentos: 0, taxaMensalEfetiva: 0 };
+        }
+        if (anos > 50) {
+          return { valido: false, erro: 'Prazo máximo permitido: 50 anos.', labels: [], dadosPatrimonio: [], dadosInvestido: [], patrimonioFinal: 0, totalAportado: 0, rendimentos: 0, taxaMensalEfetiva: 0 };
+        }
+        const taxaDecimal = taxaAnual / 100;
+        if (1 + taxaDecimal <= 0) {
+          return { valido: false, erro: 'Taxa anual excessivamente negativa.', labels: [], dadosPatrimonio: [], dadosInvestido: [], patrimonioFinal: 0, totalAportado: 0, rendimentos: 0, taxaMensalEfetiva: 0 };
+        }
+        const taxaMensal = Math.pow(1 + taxaDecimal, 1 / 12) - 1;
+        const meses = Math.floor(anos * 12);
+        const labels = ['Início'];
+        const dadosPatrimonio = [inicial];
+        const dadosInvestido = [inicial];
+        let patrimonio = inicial;
+        let totalInvestido = inicial;
+
+        for (let m = 1; m <= meses; m++) {
+          if (aporteNoInicio) {
+            patrimonio = (patrimonio + aporte) * (1 + taxaMensal);
+          } else {
+            patrimonio = (patrimonio * (1 + taxaMensal)) + aporte;
+          }
+          totalInvestido += aporte;
+
+          if (!Number.isFinite(patrimonio) || !Number.isFinite(totalInvestido)) {
+            return { valido: false, erro: 'Overflow numérico.', labels: [], dadosPatrimonio: [], dadosInvestido: [], patrimonioFinal: 0, totalAportado: 0, rendimentos: 0, taxaMensalEfetiva: 0 };
+          }
+
+          if (m % 12 === 0 || m === meses) {
+            labels.push(`Ano ${m / 12}`);
+            dadosPatrimonio.push(Math.round(patrimonio * 100) / 100);
+            dadosInvestido.push(Math.round(totalInvestido * 100) / 100);
+          }
+        }
+        return {
+          valido: true,
+          labels,
+          dadosPatrimonio,
+          dadosInvestido,
+          patrimonioFinal: Math.round(patrimonio * 100) / 100,
+          totalAportado: Math.round(totalInvestido * 100) / 100,
+          rendimentos: Math.round((patrimonio - totalInvestido) * 100) / 100,
+          taxaMensalEfetiva: taxaMensal * 100
+        };
+      }
+    };
+
+
+    /* ========================================== */
+    /* CAMADA 3: PERSISTÊNCIA LOCAL RESILIENTE    */
+    /* ========================================== */
+    const catalogoPadraoB3 = [
+      { ticker: "BBAS3", nome: "Banco do Brasil S.A.", classe: "AÇÃO", cotacao: 27.50, lpa: 4.50, vpa: 34.00, dpa: 2.80, origem: "Catálogo Padrão B3", dataReferencia: "2026-10-30" },
+      { ticker: "PETR4", nome: "Petróleo Brasileiro S.A.", classe: "AÇÃO", cotacao: 38.20, lpa: 6.10, vpa: 31.00, dpa: 4.20, origem: "Catálogo Padrão B3", dataReferencia: "2026-10-30" },
+      { ticker: "VALE3", nome: "Vale S.A.", classe: "AÇÃO", cotacao: 62.40, lpa: 7.20, vpa: 48.00, dpa: 5.10, origem: "Catálogo Padrão B3", dataReferencia: "2026-10-30" },
+      { ticker: "ITUB4", nome: "Itaú Unibanco Holding S.A.", classe: "AÇÃO", cotacao: 34.10, lpa: 3.80, vpa: 21.00, dpa: 2.10, origem: "Catálogo Padrão B3", dataReferencia: "2026-10-30" },
+      { ticker: "B3SA3", nome: "B3 S.A. - Brasil, Bolsa, Balcão", classe: "AÇÃO", cotacao: 11.50, lpa: 0.95, vpa: 4.20, dpa: 0.65, origem: "Catálogo Padrão B3", dataReferencia: "2026-10-30" }
+    ];
+
+    const memoryStore = {};
+    const memoryModifiedKeys = new Set();
+    const MEMORY_DELETED_TOMBSTONE = '__B3_DELETED_TOMBSTONE__';
+    let sessionIsMemoryOnly = false;
+
+    const ServicePersistence = {
+      isMemoryOnly() {
+        return sessionIsMemoryOnly;
+      },
+      safeGet(key) {
+        if (memoryModifiedKeys.has(key)) {
+          const m = memoryStore[key];
+          return (m === MEMORY_DELETED_TOMBSTONE || m === undefined) ? null : m;
+        }
+        try {
+          const val = localStorage.getItem(key);
+          if (val !== null) return val;
+          return null;
+        } catch {
+          const m = memoryStore[key];
+          return m === MEMORY_DELETED_TOMBSTONE ? null : (m || null);
+        }
+      },
+      safeSet(key, val) {
+        memoryStore[key] = val;
+        try {
+          localStorage.setItem(key, val);
+          memoryModifiedKeys.delete(key);
+          return { success: true, memoryOnly: false };
+        } catch (e) {
+          memoryModifiedKeys.add(key);
+          sessionIsMemoryOnly = true;
+          const isQuota = e?.name === 'QuotaExceededError' || e?.code === 22 || e?.code === 1014 || (e?.message && /quota/i.test(e.message));
+          return { success: false, quotaExceeded: !!isQuota, memoryOnly: true };
+        }
+      },
+      safeRemove(key) {
+        memoryStore[key] = MEMORY_DELETED_TOMBSTONE;
+        memoryModifiedKeys.add(key);
+        try {
+          localStorage.removeItem(key);
+          delete memoryStore[key];
+          memoryModifiedKeys.delete(key);
+          return true;
+        } catch {
+          sessionIsMemoryOnly = true;
+          return false;
+        }
+      },
+      carregarEstado() {
+        // ETAPA 1: LEITURA SEM ESCRITA PREMATURA
+        const unifiedStr = this.safeGet('b3_platform_state_v1');
+        const bibStr = this.safeGet('b3_bib') ?? this.safeGet('b3_camada_bib');
+        const cartStr = this.safeGet('b3_cart') ?? this.safeGet('b3_camada_cart');
+
+        let biblioteca = [];
+        let carteira = [];
+        let migracaoNecessaria = false;
+
+        // CENÁRIO A: ESTADO UNIFICADO
+        if (unifiedStr !== null) {
+          try {
+            const unified = JSON.parse(unifiedStr);
+            const versoes = [1, '1.0.0-CC01.2', '1.0.0-CC01.1', '1.0.0-CC01', '1.0.0'];
+            const versaoValida = versoes.includes(unified?.schemaVersion) || versoes.includes(unified?.version);
+
+            if (
+              unified &&
+              typeof unified === 'object' &&
+              unified.app === 'Plataforma Fundamentalista B3' &&
+              versaoValida &&
+              Array.isArray(unified.biblioteca) &&
+              Array.isArray(unified.carteira)
+            ) {
+              let erroRegistro = false;
+              const bibTemp = [];
+              const tickers = new Set();
+              for (const item of unified.biblioteca) {
+                const res = ServiceValidation.validarAtivo(item);
+                if (res.valido && res.ativo && !tickers.has(res.ativo.ticker)) {
+                  tickers.add(res.ativo.ticker);
+                  bibTemp.push(res.ativo);
+                } else {
+                  erroRegistro = true;
+                  break;
+                }
+              }
+
+              const idsVistos = new Set();
+              let precisaSalvarIds = false;
+              const cartTemp = [];
+              if (!erroRegistro) {
+                for (const item of unified.carteira) {
+                  const res = ServiceValidation.validarPosicao(item, idsVistos);
+                  if (res.valido && res.posicao) {
+                    idsVistos.add(res.posicao.id);
+                    cartTemp.push(res.posicao);
+                    if (res.gerouNovoId) precisaSalvarIds = true;
+                  } else {
+                    erroRegistro = true;
+                    break;
+                  }
+                }
+              }
+
+              if (!erroRegistro) {
+                biblioteca = bibTemp;
+                carteira = cartTemp;
+
+                if (precisaSalvarIds) {
+                  this.salvarEstado({ biblioteca, carteira });
+                }
+
+                return { biblioteca, carteira, corrupcaoEstadoUnificado: false };
+              }
+            }
+          } catch (e) {
+            console.error("Estado unificado com erro de leitura:", e);
+          }
+
+          // Se o estado unificado existe mas é corrompido ou com versão desconhecida:
+          // Não execute migração destrutiva, não sobrescreva.
+          return { biblioteca: [], carteira: [], corrupcaoEstadoUnificado: true };
+        }
+
+        // CENÁRIO B: CHAVES LEGADAS
+        const existeChaveBib = bibStr !== null;
+        const existeChaveCart = cartStr !== null;
+
+        // 1. Processar carteira legada SEMPRE ANTES da biblioteca
+        if (existeChaveCart) {
+          try {
+            const arr = JSON.parse(cartStr);
+            if (Array.isArray(arr)) {
+              const ids = new Set();
+              arr.forEach(item => {
+                const res = ServiceValidation.validarPosicao(item, ids);
+                if (res.valido && res.posicao) {
+                  ids.add(res.posicao.id);
+                  carteira.push(res.posicao);
+                }
+              });
+              migracaoNecessaria = true;
+            } else {
+              UIController.toast("Dados corrompidos na carteira. Não foram sobrescritos.", "erro");
+            }
+          } catch (e) {
+            UIController.toast("JSON malformado na carteira. Dados preservados.", "erro");
+          }
+        }
+
+        // 2. Processar biblioteca legada
+        if (existeChaveBib) {
+          try {
+            const arr = JSON.parse(bibStr);
+            if (Array.isArray(arr)) {
+              arr.forEach(item => {
+                const res = ServiceValidation.validarAtivo(item);
+                if (res.valido && res.ativo && !biblioteca.some(x => x.ticker === res.ativo.ticker)) {
+                  biblioteca.push(res.ativo);
+                }
+              });
+              migracaoNecessaria = true;
+            } else {
+              UIController.toast("Dados corrompidos na biblioteca. Não foram sobrescritos.", "erro");
+            }
+          } catch (e) {
+            UIController.toast("JSON malformado na biblioteca. Dados preservados.", "erro");
+          }
+        } else {
+          // Biblioteca ausente: inicializa com catálogo, MAS PRESERVA A CARTEIRA!
+          biblioteca = [...catalogoPadraoB3];
+          if (existeChaveCart) migracaoNecessaria = true;
+        }
+
+        if (!existeChaveBib && !existeChaveCart && unifiedStr === null) {
+          biblioteca = [...catalogoPadraoB3];
+          carteira = [];
+          this.salvarEstado({ biblioteca, carteira });
+        } else if (migracaoNecessaria) {
+          this.salvarEstado({ biblioteca, carteira });
+        }
+
+        return { biblioteca, carteira };
+      },
+      salvarEstado(estado) {
+        const unified = {
+          app: "Plataforma Fundamentalista B3",
+          schemaVersion: 1,
+          updatedAt: new Date().toISOString(),
+          biblioteca: estado.biblioteca,
+          carteira: estado.carteira
+        };
+        const uStr = JSON.stringify(unified);
+        const res = this.safeSet('b3_platform_state_v1', uStr);
+
+        try {
+          const bStr = JSON.stringify(estado.biblioteca);
+          const cStr = JSON.stringify(estado.carteira);
+          this.safeSet('b3_bib', bStr);
+          this.safeSet('b3_camada_bib', bStr);
+          this.safeSet('b3_cart', cStr);
+          this.safeSet('b3_camada_cart', cStr);
+        } catch {}
+
+        return res;
+      },
+      exportarBackup() {
+        const estado = this.carregarEstado();
+        const payload = {
+          app: "Plataforma Fundamentalista B3",
+          version: "1.0.0-CC01.2",
+          exportedAt: new Date().toISOString(),
+          metadata: { totalAtivos: estado.biblioteca.length, totalPosicoes: estado.carteira.length, formatVersion: 1 },
+          biblioteca: estado.biblioteca,
+          carteira: estado.carteira
+        };
+        const dataStr = "data:text/json;charset=utf-8," + encodeURIComponent(JSON.stringify(payload, null, 2));
+        const dl = document.createElement('a');
+        dl.setAttribute("href", dataStr);
+        dl.setAttribute("download", `backup_b3_plataforma_${new Date().toISOString().slice(0, 10)}.json`);
+        document.body.appendChild(dl);
+        dl.click();
+        dl.remove();
+        UIController.toast("Backup exportado com sucesso!", "sucesso");
+      }
+    };
+
+
+    /* ========================================== */
+    /* CAMADA 4: CONTROLADOR DE UI & EVENTOS      */
+    /* ========================================== */
+    let pendenteBackupPayload = null;
+    let pendenteConfirmCallback = null;
+
+    const UIController = {
+      toast(msg, tipo = "info") {
+        const container = document.getElementById('toast-container');
+        const t = document.createElement('div');
+        t.className = `toast badge-${tipo === 'sucesso' ? 'success' : tipo === 'erro' ? 'danger' : 'warning'}`;
+        t.textContent = msg;
+        container.appendChild(t);
+        setTimeout(() => { t.remove(); }, 4000);
+      },
+
+      baixarHTMLProprio() {
+        const conteudo = "<!doctype html>\n" + document.documentElement.outerHTML;
+        const blob = new Blob([conteudo], { type: "text/html;charset=utf-8" });
+        const a = document.createElement("a");
+        a.href = URL.createObjectURL(blob);
+        a.download = "plataforma_b3_CC01.html";
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        this.toast("Arquivo plataforma_b3_CC01.html baixado!", "sucesso");
+      },
+
+      baixarTXTProprio() {
+        const conteudo = "<!doctype html>\n" + document.documentElement.outerHTML;
+        const blob = new Blob([conteudo], { type: "text/plain;charset=utf-8" });
+        const a = document.createElement("a");
+        a.href = URL.createObjectURL(blob);
+        a.download = "plataforma_b3_CC01.txt";
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        this.toast("Arquivo plataforma_b3_CC01.txt baixado!", "sucesso");
+      },
+
+      async copiarCodigoFonte() {
+        try {
+          const conteudo = "<!doctype html>\n" + document.documentElement.outerHTML;
+          await navigator.clipboard.writeText(conteudo);
+          this.toast("Código completo copiado para o Clipboard!", "sucesso");
+        } catch {
+          this.toast("Utilize o botão Baixar .HTML para salvar diretamente.", "aviso");
+        }
+      },
+
+      mudarAba(aba) {
+        ['valuation', 'fiis', 'fiagros', 'biblioteca', 'carteira', 'simulador'].forEach(v => {
+          const el = document.getElementById(`view-${v}`);
+          if (el) el.classList.add('hidden');
+          const btn = document.getElementById(`btn-${v}`);
+          if (btn) btn.className = "btn-secondary";
+        });
+        const active = document.getElementById(`view-${aba}`);
+        if (active) active.classList.remove('hidden');
+        const activeBtn = document.getElementById(`btn-${aba}`);
+        if (activeBtn) activeBtn.className = "btn-primary";
+
+        if (aba === 'biblioteca') this.renderizarBiblioteca();
+        if (aba === 'carteira') this.renderizarCarteira();
+        if (aba === 'simulador') this.executarSimulador();
+      },
+
+      inicializarSelect() {
+        const estado = ServicePersistence.carregarEstado();
+        const sel = document.getElementById('select-acao');
+        sel.replaceChildren();
+
+        const optVazio = document.createElement('option');
+        optVazio.value = "";
+        optVazio.textContent = "-- Selecionar Ativo (ou limpar campos) --";
+        sel.appendChild(optVazio);
+
+        estado.biblioteca.forEach(a => {
+          const opt = document.createElement('option');
+          opt.value = a.ticker;
+          opt.textContent = `${a.ticker} - ${a.nome} (${a.classe || 'AÇÃO'})`;
+          sel.appendChild(opt);
+        });
+      },
+
+      carregarAtivoValuation() {
+        const ticker = document.getElementById('select-acao').value;
+        if (!ticker) {
+          this.limparCamposValuation();
+          return;
+        }
+        const estado = ServicePersistence.carregarEstado();
+        const a = estado.biblioteca.find(x => x.ticker === ticker);
+        if (!a) {
+          this.limparCamposValuation();
+          return;
+        }
+
+        document.getElementById('val-ticker').value = a.ticker;
+        document.getElementById('val-preco').value = a.cotacao > 0 ? a.cotacao : '';
+        document.getElementById('val-lpa').value = a.lpa !== 0 ? a.lpa : '';
+        document.getElementById('val-vpa').value = a.vpa !== 0 ? a.vpa : '';
+        document.getElementById('val-dpa').value = a.dpa > 0 ? a.dpa : '';
+        this.processarValuation();
+      },
+
+      limparCamposValuation() {
+        document.getElementById('select-acao').value = "";
+        document.getElementById('val-ticker').value = "";
+        document.getElementById('val-preco').value = "";
+        document.getElementById('val-lpa').value = "";
+        document.getElementById('val-vpa').value = "";
+        document.getElementById('val-dpa').value = "";
+        document.getElementById('res-graham').textContent = "—";
+        document.getElementById('res-graham-margem').textContent = "";
+        document.getElementById('res-bazin').textContent = "—";
+        document.getElementById('res-bazin-margem').textContent = "";
+        document.getElementById('res-dy').textContent = "—";
+        document.getElementById('res-pl').textContent = "—";
+        document.getElementById('res-pvp').textContent = "—";
+        const diag = document.getElementById('val-diagnostico');
+        diag.className = "card-bg p-3 text-xs text-slate-400";
+        diag.textContent = "Aguardando parâmetros do ativo...";
+      },
+
+      processarValuation() {
+        const preco = ServiceValidation.parseStrictNumber(document.getElementById('val-preco').value, false) ?? 0;
+        const lpa = ServiceValidation.parseStrictNumber(document.getElementById('val-lpa').value, true) ?? 0;
+        const vpa = ServiceValidation.parseStrictNumber(document.getElementById('val-vpa').value, true) ?? 0;
+        const dpa = ServiceValidation.parseStrictNumber(document.getElementById('val-dpa').value, false) ?? 0;
+        const yieldAlvo = ServiceValidation.parseStrictNumber(document.getElementById('val-yield').value, false) ?? 6.0;
+
+        const graham = ServiceCalculation.calcularGraham(lpa, vpa, preco);
+        const bazin = ServiceCalculation.calcularBazin(dpa, yieldAlvo, preco);
+        const ind = ServiceCalculation.calcularIndicadores(preco, lpa, vpa, dpa);
+
+        const elG = document.getElementById('res-graham');
+        const elGM = document.getElementById('res-graham-margem');
+        if (graham.precoJusto !== null) {
+          elG.textContent = `R$ ${graham.precoJusto.toFixed(2)}`;
+          if (graham.margem !== null) {
+            elGM.textContent = ` (${graham.margem >= 0 ? '+' : ''}${graham.margem.toFixed(1)}%)`;
+            elGM.style.color = graham.margem >= 0 ? '#34d399' : '#fb7185';
+          } else { elGM.textContent = ''; }
+        } else {
+          elG.textContent = "Inaplicável";
+          elGM.textContent = " (LPA/VPA ≤ 0)";
+          elGM.style.color = "#fbbf24";
+        }
+
+        const elB = document.getElementById('res-bazin');
+        const elBM = document.getElementById('res-bazin-margem');
+        if (bazin.precoTeto !== null) {
+          elB.textContent = `R$ ${bazin.precoTeto.toFixed(2)}`;
+          if (bazin.margem !== null) {
+            elBM.textContent = ` (${bazin.margem >= 0 ? '+' : ''}${bazin.margem.toFixed(1)}%)`;
+            elBM.style.color = bazin.margem >= 0 ? '#34d399' : '#fb7185';
+          } else { elBM.textContent = ''; }
+        } else {
+          elB.textContent = "Inaplicável";
+          elBM.textContent = " (DPA ≤ 0)";
+          elBM.style.color = "#fbbf24";
+        }
+
+        document.getElementById('res-dy').textContent = ind.dy !== null ? `${ind.dy.toFixed(2)}%` : "—";
+        document.getElementById('res-pl').textContent = ind.pl !== null ? `${ind.pl.toFixed(1)}x` : "—";
+        document.getElementById('res-pvp').textContent = ind.pvp !== null ? `${ind.pvp.toFixed(2)}x` : "—";
+
+        const diag = document.getElementById('val-diagnostico');
+        if (graham.precoJusto && bazin.precoTeto && preco > 0) {
+          if (preco <= graham.precoJusto && preco <= bazin.precoTeto) {
+            diag.style.borderColor = "#10b981";
+            diag.style.color = "#34d399";
+            diag.textContent = "Excelente margem de segurança fundamentalista por Graham e Bazin!";
+          } else if (preco <= graham.precoJusto) {
+            diag.style.borderColor = "#f59e0b";
+            diag.style.color = "#fbbf24";
+            diag.textContent = "Cotação abaixo de Graham, mas acima do Preço Teto Bazin.";
+          } else {
+            diag.style.borderColor = "#e11d48";
+            diag.style.color = "#fb7185";
+            diag.textContent = "Cotação atual acima do Preço Justo de Graham e do Teto Bazin.";
+          }
+        } else {
+          diag.style.borderColor = "#334155";
+          diag.style.color = "#94a3b8";
+          diag.textContent = "Insira cotação, proventos e dados patrimoniais para o diagnóstico completo.";
+        }
+      },
+
+      abrirModalAporteValuation() {
+        const ticker = ServiceValidation.normalizeTicker(document.getElementById('val-ticker').value);
+        const preco = ServiceValidation.parseStrictNumber(document.getElementById('val-preco').value, false) ?? 0;
+        if (!ticker) {
+          this.toast("Informe um ticker válido no formulário.", "erro");
+          return;
+        }
+        document.getElementById('modal-val-titulo').textContent = `Adicionar ${ticker} à Carteira`;
+        document.getElementById('modal-val-qtd').value = "10";
+        document.getElementById('modal-val-pm').value = preco > 0 ? preco.toFixed(2) : "";
+        document.getElementById('modal-aporte-val').classList.remove('hidden');
+      },
+      fecharModalAporteValuation() {
+        document.getElementById('modal-aporte-val').classList.add('hidden');
+      },
+      confirmarAporteValuation() {
+        const ticker = ServiceValidation.normalizeTicker(document.getElementById('val-ticker').value);
+        const qtd = ServiceValidation.parseStrictInteger(document.getElementById('modal-val-qtd').value);
+        const pm = ServiceValidation.parseStrictNumber(document.getElementById('modal-val-pm').value, false);
+
+        if (!ticker || qtd === null || pm === null || pm <= 0) {
+          this.toast("Quantidade (inteiro positivo) e preço (> 0) devem ser informados corretamente.", "erro");
+          return;
+        }
+
+        const estado = ServicePersistence.carregarEstado();
+        const posExistente = estado.carteira.find(p => p.ticker === ticker);
+        if (posExistente) {
+          const custo = (posExistente.qtd * posExistente.pm) + (qtd * pm);
+          posExistente.qtd += qtd;
+          posExistente.pm = custo / posExistente.qtd;
+        } else {
+          estado.carteira.push({
+            id: `pos_${ticker}_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
+            ticker,
+            qtd,
+            pm,
+            dataRegistro: new Date().toISOString().slice(0, 10)
+          });
+        }
+        ServicePersistence.salvarEstado(estado);
+        this.fecharModalAporteValuation();
+        this.toast(`${qtd} cotas de ${ticker} registradas com sucesso!`, "sucesso");
+        this.mudarAba('carteira');
+      },
+
+      renderizarBiblioteca() {
+        const termo = document.getElementById('input-busca-bib').value.toLowerCase().trim();
+        const filtroClasse = document.getElementById('select-filtro-classe').value;
+        const estado = ServicePersistence.carregarEstado();
+        const corpo = document.getElementById('tabela-biblioteca-corpo');
+        corpo.replaceChildren();
+
+        const filtrados = estado.biblioteca.filter(a => {
+          const matchTexto = a.ticker.toLowerCase().includes(termo) || a.nome.toLowerCase().includes(termo);
+          const matchClasse = (filtroClasse === 'TODOS' || (a.classe || 'AÇÃO') === filtroClasse);
+          return matchTexto && matchClasse;
+        });
+
+        document.getElementById('contador-ativos').textContent = `Total: ${estado.biblioteca.length} | Exibindo: ${filtrados.length}`;
+
+        if (filtrados.length === 0) {
+          const tr = document.createElement('tr');
+          const td = document.createElement('td');
+          td.colSpan = 8;
+          td.style.textAlign = 'center';
+          td.style.padding = '1.5rem';
+          td.style.color = '#64748b';
+          td.textContent = 'Nenhum ativo localizado no catálogo.';
+          tr.appendChild(td);
+          corpo.appendChild(tr);
+          return;
+        }
+
+        filtrados.forEach(a => {
+          const tr = document.createElement('tr');
+
+          const tdTick = document.createElement('td');
+          tdTick.style.fontWeight = '700';
+          tdTick.style.color = '#ffffff';
+          tdTick.textContent = a.ticker;
+          tr.appendChild(tdTick);
+
+          const tdNome = document.createElement('td');
+          tdNome.textContent = a.nome;
+          tr.appendChild(tdNome);
+
+          const tdClasse = document.createElement('td');
+          const spanCl = document.createElement('span');
+          spanCl.className = 'badge badge-neutral';
+          spanCl.textContent = a.classe || 'AÇÃO';
+          tdClasse.appendChild(spanCl);
+          tr.appendChild(tdClasse);
+
+          const tdCot = document.createElement('td');
+          tdCot.textContent = `R$ ${a.cotacao.toFixed(2)}`;
+          tr.appendChild(tdCot);
+
+          const tdLpa = document.createElement('td');
+          tdLpa.textContent = a.lpa !== 0 ? `R$ ${a.lpa.toFixed(2)}` : '—';
+          tr.appendChild(tdLpa);
+
+          const tdVpa = document.createElement('td');
+          tdVpa.textContent = a.vpa !== 0 ? `R$ ${a.vpa.toFixed(2)}` : '—';
+          tr.appendChild(tdVpa);
+
+          const tdDpa = document.createElement('td');
+          tdDpa.textContent = a.dpa > 0 ? `R$ ${a.dpa.toFixed(2)}` : '—';
+          tr.appendChild(tdDpa);
+
+          const tdAcoes = document.createElement('td');
+          tdAcoes.style.textAlign = 'right';
+
+          const btnAnalise = document.createElement('button');
+          btnAnalise.className = 'btn-secondary';
+          btnAnalise.style.marginRight = '0.35rem';
+          btnAnalise.style.padding = '0.25rem 0.5rem';
+          btnAnalise.textContent = 'Valuation';
+          btnAnalise.addEventListener('click', () => {
+            document.getElementById('select-acao').value = a.ticker;
+            UIController.carregarAtivoValuation();
+            UIController.mudarAba('valuation');
+          });
+          tdAcoes.appendChild(btnAnalise);
+
+          const btnExcluir = document.createElement('button');
+          btnExcluir.className = 'btn-danger';
+          btnExcluir.style.padding = '0.25rem 0.5rem';
+          btnExcluir.textContent = 'Excluir';
+          btnExcluir.addEventListener('click', () => {
+            UIController.solicitarExclusaoAtivo(a.ticker);
+          });
+          tdAcoes.appendChild(btnExcluir);
+
+          tr.appendChild(tdAcoes);
+          corpo.appendChild(tr);
+        });
+      },
+
+      abrirModalNovoAtivo() {
+        document.getElementById('modal-novo-ativo').classList.remove('hidden');
+      },
+      fecharModalNovoAtivo() {
+        document.getElementById('modal-novo-ativo').classList.add('hidden');
+      },
+      salvarNovoAtivo() {
+        const ticker = ServiceValidation.normalizeTicker(document.getElementById('novo-ticker').value);
+        if (!ticker) {
+          this.toast("Ticker inválido. Padrão B3 esperado (ex: WEGE3).", "erro");
+          return;
+        }
+        const classe = ServiceValidation.validateClasse(document.getElementById('novo-classe').value);
+        if (!classe) {
+          this.toast("Classe inválida. Aceitas: AÇÃO, FII e FIAGRO.", "erro");
+          return;
+        }
+        const nome = ServiceValidation.sanitize(document.getElementById('novo-nome').value);
+        if (!nome) {
+          this.toast("Nome do ativo é obrigatório.", "erro");
+          return;
+        }
+        const estado = ServicePersistence.carregarEstado();
+        if (estado.biblioteca.some(x => x.ticker === ticker)) {
+          this.toast("Ativo já cadastrado no catálogo.", "aviso");
+          return;
+        }
+
+        const cotacao = ServiceValidation.parseStrictNumber(document.getElementById('novo-cotacao').value, false);
+        if (cotacao === null) {
+          this.toast('Cotação inválida. Valores como "25abc" são rejeitados.', 'erro');
+          return;
+        }
+        const lpa = ServiceValidation.parseStrictNumber(document.getElementById('novo-lpa').value, true);
+        if (lpa === null) {
+          this.toast('LPA inválido.', 'erro');
+          return;
+        }
+        const vpa = ServiceValidation.parseStrictNumber(document.getElementById('novo-vpa').value, true);
+        if (vpa === null) {
+          this.toast('VPA inválido.', 'erro');
+          return;
+        }
+        const dpa = ServiceValidation.parseStrictNumber(document.getElementById('novo-dpa').value, false);
+        if (dpa === null) {
+          this.toast('DPA inválido.', 'erro');
+          return;
+        }
+
+        const novo = {
+          ticker,
+          nome,
+          classe,
+          cotacao,
+          lpa,
+          vpa,
+          dpa,
+          origem: 'Cadastro Manual',
+          dataReferencia: new Date().toISOString().slice(0, 10)
+        };
+
+        estado.biblioteca.push(novo);
+        ServicePersistence.salvarEstado(estado);
+        this.fecharModalNovoAtivo();
+        this.inicializarSelect();
+        this.renderizarBiblioteca();
+        this.toast(`Ativo ${ticker} cadastrado com sucesso!`, "sucesso");
+      },
+
+      solicitarExclusaoAtivo(ticker) {
+        this.abrirConfirmacao(
+          "Excluir Ativo do Catálogo",
+          `Deseja realmente remover o ativo ${ticker} da biblioteca fundamentalista?`,
+          () => {
+            const estado = ServicePersistence.carregarEstado();
+            estado.biblioteca = estado.biblioteca.filter(x => x.ticker !== ticker);
+            ServicePersistence.salvarEstado(estado);
+            UIController.inicializarSelect();
+            UIController.renderizarBiblioteca();
+            UIController.toast(`Ativo ${ticker} excluído com sucesso.`, "sucesso");
+          }
+        );
+      },
+
+      adicionarPosicaoCarteira() {
+        const ticker = ServiceValidation.normalizeTicker(document.getElementById('cart-ticker').value);
+        const qtd = ServiceValidation.parseStrictInteger(document.getElementById('cart-qtd').value);
+        const pm = ServiceValidation.parseStrictNumber(document.getElementById('cart-pm').value, false);
+
+        if (!ticker) {
+          this.toast("Ticker inválido. Padrão B3 (ex: PETR4).", "erro");
+          return;
+        }
+        if (qtd === null) {
+          this.toast("Quantidade inválida. Deve ser inteiro positivo (sem decimais).", "erro");
+          return;
+        }
+        if (pm === null || pm <= 0) {
+          this.toast('Preço médio inválido. Entradas como "25abc" não são aceitas.', "erro");
+          return;
+        }
+
+        const estado = ServicePersistence.carregarEstado();
+        const index = estado.carteira.findIndex(p => p.ticker === ticker);
+        if (index >= 0) {
+          const pos = estado.carteira[index];
+          const custo = (pos.qtd * pos.pm) + (qtd * pm);
+          pos.qtd += qtd;
+          pos.pm = custo / pos.qtd;
+        } else {
+          estado.carteira.push({
+            id: `pos_${ticker}_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
+            ticker,
+            qtd,
+            pm,
+            dataRegistro: new Date().toISOString().slice(0, 10)
+          });
+        }
+
+        ServicePersistence.salvarEstado(estado);
+        document.getElementById('cart-ticker').value = '';
+        document.getElementById('cart-qtd').value = '';
+        document.getElementById('cart-pm').value = '';
+        this.renderizarCarteira();
+        const naoCat = !estado.biblioteca.some(a => a.ticker === ticker);
+        this.toast(`Posição em ${ticker} registrada na carteira!${naoCat ? ' (Não catalogado)' : ''}`, "sucesso");
+      },
+
+      renderizarCarteira() {
+        const estado = ServicePersistence.carregarEstado();
+        const corpo = document.getElementById('tabela-carteira-corpo');
+        corpo.replaceChildren();
+
+        let invTotal = 0;
+        let mercadoCalculavel = 0;
+        let custoComCot = 0;
+        let posComCot = 0;
+        let posSemCot = 0;
+        let proventosReais = 0;
+        let ativosComProventos = 0;
+
+        if (estado.carteira.length === 0) {
+          const tr = document.createElement('tr');
+          const td = document.createElement('td');
+          td.colSpan = 8;
+          td.style.textAlign = 'center';
+          td.style.padding = '1.5rem';
+          td.style.color = '#64748b';
+          td.textContent = 'Nenhuma posição na carteira.';
+          tr.appendChild(td);
+          corpo.appendChild(tr);
+        } else {
+          estado.carteira.forEach((pos) => {
+            const bib = estado.biblioteca.find(a => a.ticker === pos.ticker);
+            const cotacaoValida = (bib && typeof bib.cotacao === 'number' && bib.cotacao > 0) ? bib.cotacao : null;
+            const inv = pos.qtd * pos.pm;
+            const atual = cotacaoValida !== null ? pos.qtd * cotacaoValida : null;
+            const rent = (cotacaoValida !== null && inv > 0) ? ((atual - inv) / inv) * 100 : null;
+
+            invTotal += inv;
+            if (cotacaoValida !== null) {
+              posComCot++;
+              custoComCot += inv;
+              mercadoCalculavel += atual;
+            } else {
+              posSemCot++;
+            }
+
+            if (bib && bib.dpa > 0) {
+              proventosReais += pos.qtd * bib.dpa;
+              ativosComProventos++;
+            }
+
+            const tr = document.createElement('tr');
+
+            const tdTick = document.createElement('td');
+            tdTick.style.fontWeight = '700';
+            tdTick.style.color = '#ffffff';
+
+            const divTick = document.createElement('div');
+            divTick.style.display = 'flex';
+            divTick.style.alignItems = 'center';
+            divTick.style.gap = '0.35rem';
+            
+            const spTick = document.createElement('span');
+            spTick.textContent = pos.ticker;
+            divTick.appendChild(spTick);
+
+            if (!bib) {
+              const spNaoCat = document.createElement('span');
+              spNaoCat.className = 'badge badge-warning';
+              spNaoCat.textContent = 'Não catalogado';
+              divTick.appendChild(spNaoCat);
+            }
+            tdTick.appendChild(divTick);
+            tr.appendChild(tdTick);
+
+            const tdQtd = document.createElement('td');
+            tdQtd.textContent = pos.qtd;
+            tr.appendChild(tdQtd);
+
+            const tdPm = document.createElement('td');
+            tdPm.textContent = `R$ ${pos.pm.toFixed(2)}`;
+            tr.appendChild(tdPm);
+
+            const tdCot = document.createElement('td');
+            if (cotacaoValida !== null) {
+              tdCot.textContent = `R$ ${cotacaoValida.toFixed(2)}`;
+            } else {
+              const spInd = document.createElement('span');
+              spInd.style.color = '#fbbf24';
+              spInd.style.fontStyle = 'italic';
+              spInd.textContent = 'Cotação indisponível';
+              tdCot.appendChild(spInd);
+            }
+            tr.appendChild(tdCot);
+
+            const tdInv = document.createElement('td');
+            tdInv.textContent = `R$ ${inv.toFixed(2)}`;
+            tr.appendChild(tdInv);
+
+            const tdAtual = document.createElement('td');
+            tdAtual.style.fontWeight = '700';
+            tdAtual.style.color = '#ffffff';
+            tdAtual.textContent = atual !== null ? `R$ ${atual.toFixed(2)}` : '—';
+            tr.appendChild(tdAtual);
+
+            const tdRent = document.createElement('td');
+            tdRent.style.fontWeight = '700';
+            if (rent !== null) {
+              tdRent.style.color = rent >= 0 ? '#34d399' : '#fb7185';
+              tdRent.textContent = `${rent >= 0 ? '+' : ''}${rent.toFixed(2)}%`;
+            } else {
+              tdRent.style.color = '#64748b';
+              tdRent.textContent = '—';
+            }
+            tr.appendChild(tdRent);
+
+            const tdAcoes = document.createElement('td');
+            tdAcoes.style.textAlign = 'right';
+            const btnRem = document.createElement('button');
+            btnRem.className = 'btn-danger';
+            btnRem.style.padding = '0.25rem 0.5rem';
+            btnRem.textContent = 'Remover';
+            btnRem.addEventListener('click', () => {
+              UIController.solicitarExclusaoPosicao(pos.ticker, pos.id);
+            });
+            tdAcoes.appendChild(btnRem);
+            tr.appendChild(tdAcoes);
+
+            corpo.appendChild(tr);
+          });
+        }
+
+        const rentTotal = (custoComCot > 0 && posComCot > 0) ? ((mercadoCalculavel - custoComCot) / custoComCot) * 100 : null;
+        document.getElementById('cart-inv').textContent = `R$ ${invTotal.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+        document.getElementById('cart-inv-detalhe').textContent = `Custo total de todas as ${estado.carteira.length} posições`;
+        document.getElementById('cart-atual').textContent = `R$ ${mercadoCalculavel.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+        document.getElementById('cart-atual-detalhe').textContent = `Valor de mercado calculável — ${posComCot} posições cotadas de ${estado.carteira.length} posições totais.`;
+        
+        const elRent = document.getElementById('cart-rent');
+        if (rentTotal !== null) {
+          elRent.textContent = `${rentTotal >= 0 ? '+' : ''}${rentTotal.toFixed(2)}%`;
+          elRent.style.color = rentTotal >= 0 ? '#34d399' : '#fb7185';
+        } else {
+          elRent.textContent = '—';
+          elRent.style.color = '#64748b';
+        }
+
+        document.getElementById('cart-cobertura').textContent = `${estado.carteira.length} posições`;
+        document.getElementById('cart-cobertura-detalhe').textContent = `${posComCot} cotadas | ${posSemCot} sem cotação`;
+
+        const alertaSemCot = document.getElementById('cart-alerta-sem-cotacao');
+        const alertaTexto = document.getElementById('cart-alerta-texto');
+        if (posSemCot > 0) {
+          alertaSemCot.classList.remove('hidden');
+          alertaTexto.textContent = `Existem ${posSemCot} posição(ões) sem cotação de mercado no catálogo. O preço médio NÃO é utilizado como cotação e elas não recebem valor de mercado estimado.`;
+        } else {
+          alertaSemCot.classList.add('hidden');
+        }
+      },
+
+
+      solicitarExclusaoPosicao(ticker, idEstavel) {
+        this.abrirConfirmacao(
+          "Remover Posição da Carteira",
+          `Tem certeza de que deseja encerrar e remover a posição de ${ticker}?`,
+          () => {
+            const estado = ServicePersistence.carregarEstado();
+            estado.carteira = estado.carteira.filter(p => p.id !== idEstavel);
+            ServicePersistence.salvarEstado(estado);
+            UIController.renderizarCarteira();
+            UIController.toast(`Posição ${ticker} removida da carteira.`, "sucesso");
+          }
+        );
+      },
+
+      abrirConfirmacao(titulo, msg, onConfirm) {
+        document.getElementById('modal-conf-titulo').textContent = titulo;
+        document.getElementById('modal-conf-mensagem').textContent = msg;
+        pendenteConfirmCallback = onConfirm;
+        const btn = document.getElementById('modal-conf-btn-exec');
+        btn.onclick = () => {
+          if (pendenteConfirmCallback) pendenteConfirmCallback();
+          UIController.fecharConfirmacao();
+        };
+        document.getElementById('modal-confirmacao').classList.remove('hidden');
+      },
+      fecharConfirmacao() {
+        document.getElementById('modal-confirmacao').classList.add('hidden');
+        pendenteConfirmCallback = null;
+      },
+
+      selecionarFII(mod) {
+        document.getElementById('fii-tijolo').className = mod === 'tijolo' ? "btn-primary" : "btn-secondary";
+        document.getElementById('fii-papel').className = mod === 'papel' ? "btn-primary" : "btn-secondary";
+        const p = document.getElementById('painel-fii-detalhes');
+        p.replaceChildren();
+
+        const titulo = document.createElement('strong');
+        titulo.style.display = 'block';
+        titulo.style.marginBottom = '0.35rem';
+        titulo.style.color = mod === 'tijolo' ? '#34d399' : '#60a5fa';
+        titulo.textContent = mod === 'tijolo' ? 'FII de Tijolo (Imóveis Físicos):' : 'FII de Papel (CRIs & Crédito):';
+        p.appendChild(titulo);
+
+        const itens = mod === 'tijolo' ? [
+          '• Vacância Física e Financeira: Acompanhe o percentual de áreas desocupadas e o tempo para novos contratos.',
+          '• Cap Rate (NOI / Valor Patrimonial): Retorno operacional líquido dos ativos imobiliários.',
+          '• Perfil dos Contratos: Atípicos (longo prazo e garantias elevadas) vs Típicos.',
+          '• P/VP Reajustado: Sensibilidade a laudos patrimoniais anuais.'
+        ] : [
+          '• Indexadores: Proporção entre IPCA+ e CDI+ na composição da carteira.',
+          '• Taxa Média & Spread: Retorno médio ponderado do crédito estruturado.',
+          '• LTV (Loan-to-Value) Médio: Margem de segurança das garantias reais vinculadas.',
+          '• Inadimplência & Devedores: Concentração e saúde financeira dos emissores.'
+        ];
+
+        itens.forEach(texto => {
+          const div = document.createElement('div');
+          div.style.marginBottom = '0.2rem';
+          div.textContent = texto;
+          p.appendChild(div);
+        });
+      },
+
+
+      /* Backup Restore Preview com Anti-XSS rigoroso e rejeição integral de inconsistências */
+      handleArquivoBackup(e) {
+        const file = e.target.files[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = function(evt) {
+          try {
+            const raw = JSON.parse(evt.target.result);
+            const val = ServiceValidation.validarBackup(raw);
+
+            const det = document.getElementById('modal-restore-detalhes');
+            det.replaceChildren();
+
+            const boxIncons = document.getElementById('modal-restore-inconsistencias');
+            const btnExec = document.getElementById('modal-restore-btn-exec');
+
+            if (!val.valido) {
+              pendenteBackupPayload = null;
+
+              const pTit = document.createElement('strong');
+              pTit.style.color = '#fb7185';
+              pTit.textContent = 'Backup Rejeitado Integralmente:';
+              det.appendChild(pTit);
+              det.appendChild(document.createElement('br'));
+
+              const pBib = document.createElement('div');
+              pBib.textContent = `• Ativos Analisados: ${val.totalBib}`;
+              det.appendChild(pBib);
+
+              const pCart = document.createElement('div');
+              pCart.textContent = `• Posições Analisadas: ${val.totalCart}`;
+              det.appendChild(pCart);
+
+              const pIncons = document.createElement('div');
+              pIncons.style.color = '#fb7185';
+              pIncons.textContent = `• Inconsistências Críticas Detectadas: ${val.inconsistencias.length}`;
+              det.appendChild(pIncons);
+
+              boxIncons.classList.remove('hidden');
+              boxIncons.replaceChildren();
+              const pAviso = document.createElement('strong');
+              pAviso.style.color = '#fb7185';
+              pAviso.textContent = 'Motivos da rejeição (proteção contra perda ou corrupção de dados):';
+              boxIncons.appendChild(pAviso);
+              val.inconsistencias.forEach(msg => {
+                const row = document.createElement('div');
+                row.textContent = `• ${msg}`;
+                boxIncons.appendChild(row);
+              });
+
+              if (btnExec) {
+                btnExec.disabled = true;
+                btnExec.classList.add('hidden');
+              }
+              document.getElementById('modal-restore-confirm').classList.remove('hidden');
+              UIController.toast("Backup rejeitado devido a inconsistências críticas.", "erro");
+              return;
+            }
+
+            // Backup 100% válido
+            pendenteBackupPayload = val.dados;
+
+            const pTit = document.createElement('strong');
+            pTit.style.color = '#34d399';
+            pTit.textContent = 'Prévia do Backup Íntegro e Homologado:';
+            det.appendChild(pTit);
+            det.appendChild(document.createElement('br'));
+
+            const pBib = document.createElement('div');
+            pBib.textContent = `• Ativos Homologados: ${val.dados.biblioteca.length} (de ${val.totalBib} analisados)`;
+            det.appendChild(pBib);
+
+            const pCart = document.createElement('div');
+            pCart.textContent = `• Posições Homologadas: ${val.dados.carteira.length} (de ${val.totalCart} analisadas)`;
+            det.appendChild(pCart);
+
+            const pVer = document.createElement('div');
+            pVer.textContent = `• Versão do Esquema: ${val.dados.version}`;
+            det.appendChild(pVer);
+
+            const pData = document.createElement('div');
+            pData.textContent = `• Data da Exportação: ${new Date(val.dados.exportedAt).toLocaleString('pt-BR')}`;
+            det.appendChild(pData);
+
+            boxIncons.classList.add('hidden');
+            if (btnExec) {
+              btnExec.disabled = false;
+              btnExec.classList.remove('hidden');
+            }
+
+            document.getElementById('modal-restore-confirm').classList.remove('hidden');
+          } catch (err) {
+            UIController.toast("Erro de sintaxe JSON ao processar arquivo de backup.", "erro");
+          }
+        };
+        reader.readAsText(file);
+        e.target.value = '';
+      },
+      fecharModalRestore() {
+        document.getElementById('modal-restore-confirm').classList.add('hidden');
+        pendenteBackupPayload = null;
+      },
+      executarRestauracao() {
+        if (!pendenteBackupPayload) return;
+        const backup = pendenteBackupPayload;
+        const estadoAnterior = ServicePersistence.carregarEstado();
+
+        try {
+          // 6. Gravar o novo estado
+          const res = ServicePersistence.salvarEstado(backup);
+
+          // 7. Ler novamente o estado gravado para conferência
+          const gravado = ServicePersistence.carregarEstado();
+
+          // 8. Comparar os dados essenciais
+          const bibConfere = gravado.biblioteca.length === backup.biblioteca.length &&
+            backup.biblioteca.every(b => gravado.biblioteca.some(gb => gb.ticker === b.ticker));
+          const cartConfere = gravado.carteira.length === backup.carteira.length &&
+            backup.carteira.every(c => gravado.carteira.some(gc => gc.id === c.id));
+
+          if (!bibConfere || !cartConfere) {
+            // Rollback em caso de falha de integridade
+            ServicePersistence.salvarEstado(estadoAnterior);
+            this.toast("Falha na validação pós-gravação do backup. Rollback executado.", "erro");
+            return;
+          }
+
+          // 9. Confirmar o sucesso somente após verificação
+          this.fecharModalRestore();
+          this.inicializarSelect();
+          this.renderizarBiblioteca();
+          this.renderizarCarteira();
+
+          if (res.memoryOnly) {
+            this.toast("Backup restaurado em modo temporário de memória.", "aviso");
+          } else {
+            this.toast(`Backup restaurado e verificado com sucesso! (${gravado.biblioteca.length} ativos, ${gravado.carteira.length} posições)`, "sucesso");
+          }
+        } catch (e) {
+          ServicePersistence.salvarEstado(estadoAnterior);
+          this.toast("Erro inesperado durante a restauração. Dados anteriores mantidos.", "erro");
+        }
+      },
+
+      executarSimulador() {
+        const inicial = ServiceValidation.parseStrictNumber(document.getElementById('sim-inicial').value, false);
+        const aporte = ServiceValidation.parseStrictNumber(document.getElementById('sim-aporte').value, false);
+        const taxaAnual = ServiceValidation.parseStrictNumber(document.getElementById('sim-taxa').value, true);
+        const anos = ServiceValidation.parseStrictInteger(document.getElementById('sim-anos').value);
+        const noInicio = document.getElementById('sim-chk-inicio').checked;
+
+        if (inicial === null || aporte === null || taxaAnual === null || anos === null || anos > 50 || taxaAnual < -50 || taxaAnual > 500) {
+          const elAviso = document.getElementById('sim-taxa-mensal');
+          if (elAviso) {
+            elAviso.textContent = 'Parâmetros inválidos (taxa entre -50% e +500%, prazo positivo de até 50 anos).';
+            elAviso.style.color = '#fb7185';
+          }
+          return;
+        }
+
+        const elAviso = document.getElementById('sim-taxa-mensal');
+        if (elAviso) elAviso.style.color = '#64748b';
+
+        const res = ServiceCalculation.calcularJurosCompostos(inicial, aporte, taxaAnual, anos, noInicio);
+        if (!res.valido) {
+          if (elAviso) {
+            elAviso.textContent = res.erro || 'Falha no cálculo.';
+            elAviso.style.color = '#fb7185';
+          }
+          return;
+        }
+
+
+        document.getElementById('sim-taxa-mensal').textContent = `Taxa mensal equivalente: ${res.taxaMensalEfetiva.toFixed(3)}% a.m.`;
+        document.getElementById('sim-total-aportado').textContent = `R$ ${res.totalAportado.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+        document.getElementById('sim-rendimentos').textContent = `R$ ${res.rendimentos.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+        document.getElementById('sim-patrimonio-final').textContent = `R$ ${res.patrimonioFinal.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+
+        const canvas = document.getElementById('graficoSimulador');
+        if (!canvas) return;
+        const ctx = canvas.getContext('2d');
+        const w = canvas.clientWidth || 500;
+        const h = canvas.clientHeight || 260;
+        canvas.width = w;
+        canvas.height = h;
+
+        ctx.clearRect(0, 0, w, h);
+
+        const dados = res.dadosPatrimonio;
+        const maxVal = Math.max(...dados, 1);
+        const padding = 35;
+        const graphW = w - (padding * 2);
+        const graphH = h - (padding * 2);
+
+        ctx.strokeStyle = "rgba(255, 255, 255, 0.05)";
+        ctx.lineWidth = 1;
+        for (let i = 0; i <= 4; i++) {
+          const y = padding + (graphH * (i / 4));
+          ctx.beginPath();
+          ctx.moveTo(padding, y);
+          ctx.lineTo(w - padding, y);
+          ctx.stroke();
+        }
+
+        ctx.beginPath();
+        dados.forEach((val, idx) => {
+          const x = padding + (graphW * (idx / (dados.length - 1)));
+          const y = h - padding - (graphH * (val / maxVal));
+          if (idx === 0) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
+        });
+        ctx.strokeStyle = "#3b82f6";
+        ctx.lineWidth = 2.5;
+        ctx.stroke();
+
+        ctx.lineTo(w - padding, h - padding);
+        ctx.lineTo(padding, h - padding);
+        ctx.closePath();
+        ctx.fillStyle = "rgba(59, 130, 246, 0.12)";
+        ctx.fill();
+
+        ctx.fillStyle = "#94a3b8";
+        ctx.font = "10px sans-serif";
+        ctx.fillText("Ano 0", padding, h - 10);
+        ctx.fillText(`Ano ${anos}`, w - padding - 28, h - 10);
+        ctx.fillText(`R$ ${(maxVal / 1000).toFixed(0)}k`, 4, padding + 10);
+      }
+    };
+
+    window.addEventListener('DOMContentLoaded', () => {
+      UIController.inicializarSelect();
+      UIController.selecionarFII('tijolo');
+      const est = ServicePersistence.carregarEstado();
+      if (est.biblioteca.length > 0) {
+        document.getElementById('select-acao').value = est.biblioteca[0].ticker;
+        UIController.carregarAtivoValuation();
+      }
+      if (ServicePersistence.isMemoryOnly()) {
+        const b = document.getElementById('banner-modo-memoria');
+        if (b) b.classList.remove('hidden');
+      }
+    });
+  </script>
+</body>
+</html>

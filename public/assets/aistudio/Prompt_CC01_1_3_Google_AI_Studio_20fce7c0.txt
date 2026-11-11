@@ -1,0 +1,452 @@
+CC01.1.3 — CORREÇÕES E HOMOLOGAÇÃO
+PLATAFORMA FUNDAMENTALISTA B3
+PROMPT COMPLETO PARA GOOGLE AI STUDIO
+
+MISSÃO
+Atue como engenheiro de software sênior, especialista em JavaScript, persistência, segurança de dados, testes e cálculos financeiros. Corrija exclusivamente as falhas identificadas na auditoria independente do CC01.1.2. Preserve a aplicação atual e entregue uma versão tecnicamente verificável.
+
+IMPORTANTE: nenhum relatório substitui a implementação e a execução real dos testes. Não declare sucesso sem evidências.
+
+============================================================
+1. ARQUIVOS-BASE E INVENTÁRIO
+============================================================
+
+Utilize como base os arquivos atuais:
+- plataforma_b3_CC01 (4).html
+- plataforma_b3_CC01 (1).txt
+
+Leia integralmente os arquivos antes de modificar qualquer coisa. Compare-os e confirme se são idênticos. Identifique a arquitetura, módulos JavaScript, funções, dependências e fluxos que serão afetados.
+
+Se existir projeto TypeScript/React, faça inventário separado. Não declare que ele foi corrigido se não tiver sido efetivamente modificado e testado. Não misture as duas arquiteturas nem invente arquivos ou módulos ausentes.
+
+Se houver divergência entre HTML e TXT, identifique a fonte oficial com justificativa antes de alterar. Preserve uma cópia da versão recebida.
+
+============================================================
+2. REGRAS INEGOCIÁVEIS
+============================================================
+
+- Não reconstruir a aplicação.
+- Não substituir o código por uma versão simplificada.
+- Não remover funcionalidades existentes.
+- Preservar as seis abas e o tema Dark Financial Premium.
+- Preservar operação offline e não introduzir APIs pagas.
+- Não apagar dados existentes.
+- Não sobrescrever dados corrompidos.
+- Não aceitar backups parcialmente válidos.
+- Não informar sucesso quando a gravação falhar.
+- Não transformar entradas inválidas em zero ou defaults silenciosos.
+- Não usar Math.random() como garantia de segurança ou unicidade.
+- Não criar testes que apenas verifiquem a existência de funções.
+- Não simular aprovação de testes não executados.
+- Não iniciar CC01.2.
+- Fazer alterações mínimas, justificadas e compatíveis com o código existente.
+
+Antes de alterar uma função, identifique seus chamadores, dependências e efeitos colaterais. Após alterá-la, teste os fluxos dependentes.
+
+============================================================
+3. CORREÇÃO 01 — RESTAURAÇÃO COM COMPARAÇÃO INTEGRAL
+============================================================
+
+Problema: a implementação anterior conferia principalmente quantidade, ticker e ID. Isso não garante que todos os campos tenham sido restaurados corretamente.
+
+Reestruture executarRestauracao() com o seguinte fluxo:
+
+1. Validar integralmente o backup.
+2. Normalizar os dados conforme o contrato oficial.
+3. Preservar o estado anterior e as chaves existentes.
+4. Executar a gravação.
+5. Verificar o resultado efetivo da persistência.
+6. Ler novamente os dados gravados.
+7. Normalizar o conteúdo lido.
+8. Comparar integralmente os registros esperados e gravados.
+9. Revalidar a integridade dos registros.
+10. Informar sucesso e fechar o modal somente após todas as verificações.
+
+A comparação deve considerar todos os campos persistidos relevantes de ativos e posições, incluindo IDs, tickers, classes, quantidades, preços médios, cotações, indicadores, metadados e demais campos do contrato. Não comparar apenas quantidade, ticker ou ID. Usar comparação determinística de estruturas normalizadas, sem ignorar diferenças relevantes.
+
+ROLLBACK:
+- Se qualquer etapa falhar, não informar sucesso.
+- Restaurar o estado anterior.
+- Conferir se o estado anterior foi efetivamente recuperado.
+- Registrar se o rollback foi concluído.
+- Se o rollback também falhar, exibir alerta crítico e orientar recuperação por backup.
+- Não fechar o modal como se a operação tivesse sido concluída.
+
+MODO MEMÓRIA:
+Diferenciar claramente restauração aplicada somente à memória de restauração persistida permanentemente. Nunca apresentar essas situações como equivalentes.
+
+============================================================
+4. CORREÇÃO 02 — BLOQUEIO DE ESCRITA EM ESTADO CORROMPIDO
+============================================================
+
+Problema: carregarEstado() pode detectar corrupção, retornar arrays vazios e permitir que operações posteriores sobrescrevam os dados originais.
+
+Criar estados explícitos de integridade, com comportamento equivalente a:
+- HEALTHY
+- MEMORY_ONLY
+- CORRUPTED
+- UNSUPPORTED_VERSION
+- RECOVERY_REQUIRED
+
+Os nomes podem ser adaptados à arquitetura, mas o comportamento é obrigatório.
+
+Quando houver CORRUPTED ou UNSUPPORTED_VERSION:
+- Bloquear gravações comuns.
+- Bloquear inclusão, edição e exclusão de ativos.
+- Bloquear inclusão, edição e exclusão de posições.
+- Bloquear migrações automáticas.
+- Impedir inicialização demonstrativa sobre dados existentes.
+- Preservar os dados originais no armazenamento.
+- Exibir aviso claro de recuperação necessária.
+
+A recuperação deve ser explícita, validada e auditável:
+1. Preservar os dados originais.
+2. Validar integralmente a fonte de recuperação.
+3. Exigir backup válido ou operação deliberada de recuperação.
+4. Executar restauração controlada.
+5. Conferir os dados após gravação.
+
+A proteção de dados tem prioridade sobre a disponibilidade da interface. Não permitir que operações comuns contornem o bloqueio.
+
+============================================================
+5. CORREÇÃO 03 — MIGRAÇÃO LEGADA SEM DESCARTE SILENCIOSO
+============================================================
+
+A migração deve ocorrer em duas fases.
+
+FASE A — PRÉ-VALIDAÇÃO:
+- Ler integralmente as chaves legadas.
+- Validar todos os ativos e posições.
+- Identificar registros inválidos.
+- Identificar IDs ausentes e duplicados.
+- Identificar tickers duplicados.
+- Identificar classes proibidas.
+- Identificar quantidades e valores numéricos inconsistentes.
+- Identificar estruturas desconhecidas incompatíveis.
+- Produzir diagnóstico completo.
+
+FASE B — MIGRAÇÃO:
+Somente migrar quando todos os registros estiverem validados, ou quando existir uma estratégia explícita e auditável de recuperação autorizada.
+
+Se houver qualquer registro inválido:
+- Bloquear a migração automática integral.
+- Não salvar coleções parciais.
+- Não apagar chaves legadas.
+- Não inicializar catálogo demonstrativo.
+- Preservar dados originais.
+- Informar os registros problemáticos.
+
+IDs ausentes:
+- Gerar ID para posição válida sem ID.
+- Registrar a migração.
+- Preservar os demais campos.
+- Persistir o ID.
+- Conferir após nova leitura.
+- Nunca regenerar IDs existentes.
+
+A migração deve ser idempotente: executá-la novamente não pode alterar registros já migrados corretamente.
+
+============================================================
+6. CORREÇÃO 04 — IDENTIFICADORES
+============================================================
+
+Priorizar crypto.randomUUID().
+
+Se indisponível, utilizar crypto.getRandomValues() para gerar identificador com entropia adequada.
+
+Se nenhuma API criptográfica estiver disponível:
+- Não afirmar que há garantia criptográfica.
+- Utilizar estratégia controlada com verificação de colisões contra todos os IDs existentes.
+- Rejeitar qualquer colisão antes de persistir.
+- Informar a limitação do ambiente.
+
+Não usar Math.random() como garantia de unicidade. Não alterar IDs existentes. Não permitir IDs duplicados.
+
+============================================================
+7. CORREÇÃO 05 — PROTEÇÃO MATEMÁTICA
+============================================================
+
+Auditar e corrigir:
+- Graham.
+- Bazin.
+- Dividend Yield.
+- P/L.
+- P/VP.
+- Margem de segurança.
+- Indicadores derivados.
+- Simulador de juros compostos.
+
+Aplicar Number.isFinite():
+1. Nas entradas.
+2. Nos resultados intermediários.
+3. Nas multiplicações.
+4. Nas divisões.
+5. Nas potências e raízes.
+6. Nos resultados finais.
+7. Nos valores apresentados na interface.
+
+Não basta validar somente as entradas.
+
+GRAHAM:
+Preço justo = √(22,5 × LPA × VPA)
+
+- LPA e VPA devem ser válidos, positivos e finitos.
+- Validar o produto intermediário.
+- Validar o resultado da raiz.
+- Resultado inválido deve ser indisponível ou erro tratado, nunca zero silencioso.
+
+BAZIN:
+Preço teto = DPA / (Yield alvo / 100)
+
+- DPA e yield devem ser positivos e finitos.
+- Denominador não pode ser zero.
+- Validar resultado final.
+- Não aceitar Infinity, NaN ou valores indevidos.
+
+INDICADORES:
+Tratar divisão por zero, dados ausentes, valores negativos quando não aplicáveis, overflow e resultados não finitos. Indicador inválido deve ser indisponível, não zero.
+
+SIMULADOR:
+Preservar os limites:
+- Taxa anual máxima: 500%.
+- Prazo máximo: 50 anos.
+- Taxas negativas permitidas entre -50% e 0%.
+- Rejeitar entradas textuais inválidas.
+- Não substituir entradas inválidas por defaults.
+
+Validar cada etapa da capitalização contra overflow. Não arredondar prematuramente valores intermediários. Aplicar arredondamento monetário na etapa apropriada, conforme a regra existente.
+
+Não alterar fórmulas financeiras sem justificativa técnica documentada.
+
+============================================================
+8. CORREÇÃO 06 — CONTRATO ESTRITO DE BACKUP
+============================================================
+
+Definir uma única estrutura canônica compatível com os backups oficiais já emitidos.
+
+Campos obrigatórios:
+- app
+- version ou schemaVersion, conforme contrato único documentado
+- exportedAt
+- biblioteca
+- carteira
+
+Identificação:
+Exigir igualdade estrita:
+app === 'Plataforma Fundamentalista B3'
+
+VERSÕES:
+- Manter whitelist explícita de versões homologadas.
+- Se version e schemaVersion coexistirem, verificar consistência.
+- Rejeitar conflitos e versões desconhecidas.
+- Não aceitar versão apenas por começar com "1.".
+- Não promover automaticamente versões desconhecidas.
+
+DATA:
+Formato oficial:
+YYYY-MM-DDTHH:mm:ss.sssZ
+
+Validar formato exato e data real. Não aceitar formatos alternativos silenciosamente.
+
+DADOS:
+biblioteca e carteira devem ser arrays.
+
+Rejeitar integralmente backups com:
+- Tickers duplicados.
+- IDs duplicados.
+- Classes proibidas.
+- Quantidades inválidas.
+- Preços inválidos.
+- Campos obrigatórios ausentes.
+- Estruturas incompatíveis.
+- Valores numéricos inconsistentes.
+
+Não importar registros parcialmente. Apresentar diagnóstico detalhado sem modificar o estado local.
+
+============================================================
+9. TESTES OBRIGATÓRIOS — T01 A T30
+============================================================
+
+Executar funções reais da aplicação, em ambiente isolado. Mocks podem simular falhas de armazenamento, mas não substituir a lógica testada.
+
+RESTAURAÇÃO:
+T01. Backup válido.
+T02. Divergência de quantidade após gravação.
+T03. Divergência de preço médio.
+T04. Divergência de cotação.
+T05. Falha na gravação.
+T06. Falha na conferência pós-gravação.
+T07. Falha no rollback.
+T08. Restauração em modo memória.
+
+ESTADO CORROMPIDO:
+T09. JSON truncado.
+T10. Versão desconhecida.
+T11. Tentativa de inclusão bloqueada.
+T12. Tentativa de edição bloqueada.
+T13. Tentativa de exclusão bloqueada.
+
+MIGRAÇÃO:
+T14. Migração legada válida.
+T15. Biblioteca com registro inválido.
+T16. Carteira com registro inválido.
+T17. Posição sem ID.
+T18. ID preservado na segunda leitura.
+T19. Migração repetida sem alteração.
+T20. IDs duplicados.
+
+IDENTIFICADORES:
+T21. crypto.randomUUID().
+T22. crypto.getRandomValues().
+T23. Ausência de API criptográfica e detecção de colisão.
+
+MATEMÁTICA:
+T24. Graham com números extremos.
+T25. Bazin com divisão por zero.
+T26. Indicadores com valores extremos.
+T27. Simulador com texto inválido.
+T28. Taxa acima de 500% e prazo acima de 50 anos.
+T29. Taxa negativa de -5%.
+
+BACKUP:
+T30. Data inválida, metadados conflitantes, versão desconhecida ou campos ausentes.
+
+Dividir T30 em subtestes independentes quando necessário. Não reduzir cobertura para manter a contagem.
+
+Adicionar testes para quota, falhas em setItem/removeItem, persistência após recarga, backup vazio válido, classes proibidas e integridade dos arquivos.
+
+============================================================
+10. TESTES DE REGRESSÃO E NAVEGADOR
+============================================================
+
+Verificar:
+- Inicialização.
+- Biblioteca.
+- Cadastro, edição e exclusão de ativos.
+- Cadastro, edição e exclusão de posições.
+- Backup e restauração.
+- Migração.
+- Modo memória.
+- Carteira.
+- Valuation.
+- FIIs.
+- FIAGROs.
+- Simulador.
+- Navegação das seis abas.
+
+Node --check não é suficiente.
+
+Executar, quando possível, testes reais em navegador envolvendo LocalStorage, recarga, backup, restauração, migração, falhas de persistência, mensagens e interface.
+
+Se o ambiente não permitir determinado teste, marcar NÃO EXECUTADO ou BLOQUEADO. Nunca declarar teste de navegador aprovado sem execução real.
+
+============================================================
+11. ARQUIVOS FINAIS OBRIGATÓRIOS
+============================================================
+
+Entregar:
+1. public/plataforma_b3_CC01.html
+2. public/plataforma_b3_CC01.txt
+3. Arquivos de testes efetivamente utilizados.
+4. Relatório técnico.
+5. Relação de arquivos e funções alterados.
+6. Evidências dos testes executados.
+
+HTML e TXT devem ser cópias fiéis, com comparação byte a byte.
+
+Não entregar somente trechos de código ou instruções manuais. Se a arquitetura TypeScript/React também tiver sido modificada, entregar seus arquivos e testes separadamente.
+
+============================================================
+12. RELATÓRIO TÉCNICO
+============================================================
+
+Apresentar:
+
+A. INVENTÁRIO
+Arquivos recebidos, modificados, preservados e arquitetura alterada.
+
+B. CORREÇÕES
+Para cada problema: causa, função alterada, solução e evidência.
+
+C. TESTES
+Tabela com identificador, cenário, resultado esperado, resultado observado, status e evidência.
+
+Usar exclusivamente:
+- APROVADO
+- REPROVADO
+- NÃO EXECUTADO
+- BLOQUEADO
+
+D. LIMITAÇÕES
+Informar limitações reais do ambiente, navegador, armazenamento e arquitetura.
+
+E. INTEGRIDADE FINAL
+Confirmar:
+- Sintaxe JavaScript.
+- Validade estrutural do HTML.
+- Igualdade byte a byte entre HTML e TXT.
+- Persistência verificada.
+- Backup e restauração verificados.
+- Rollback verificado.
+- Migração verificada.
+- Cálculos matemáticos verificados.
+- Seis abas preservadas.
+
+============================================================
+13. CRITÉRIOS DE APROVAÇÃO
+============================================================
+
+O CC01.1.3 só poderá ser declarado concluído quando:
+
+1. Todas as correções estiverem implementadas.
+2. Todos os testes críticos estiverem aprovados.
+3. Não houver descarte silencioso de dados.
+4. Estado corrompido bloquear gravações comuns.
+5. Restauração comparar integralmente os dados.
+6. Rollback tiver sido verificado.
+7. Migração preservar todos os registros.
+8. Cálculos não retornarem NaN ou Infinity.
+9. Backup obedecer ao contrato.
+10. Funcionalidades existentes forem preservadas.
+11. HTML e TXT forem idênticos.
+12. Não houver falhas críticas ou altas pendentes.
+
+Se qualquer critério falhar, declarar:
+CC01.1.3 — NÃO HOMOLOGADO.
+
+Não reduzir critérios para declarar sucesso. Não esconder testes não executados. Não afirmar 100% de aprovação por aproximação.
+
+============================================================
+14. ORDEM DE EXECUÇÃO
+============================================================
+
+Executar nesta sequência:
+1. Inventário.
+2. Diagnóstico.
+3. Mapeamento de dependências.
+4. Planejamento das alterações mínimas.
+5. Implementação.
+6. Testes unitários.
+7. Testes de integração.
+8. Testes de regressão.
+9. Testes de navegador possíveis.
+10. Homologação.
+11. Entrega.
+
+Não pular etapas.
+
+============================================================
+15. INSTRUÇÃO FINAL
+============================================================
+
+A prioridade absoluta é integridade dos dados, confiabilidade financeira e preservação da aplicação.
+
+Se encontrar inconsistência não prevista, investigue antes de alterar. Se uma correção exigir mudança estrutural maior, explique o motivo. Se não conseguir executar um teste, declare a limitação. Se um teste falhar, corrija a causa e execute novamente.
+
+Não esconda erros. Não omita regressões. Não declare persistência confirmada sem leitura posterior. Não declare rollback bem-sucedido sem verificar os dados recuperados. Não declare cálculos protegidos sem testar valores extremos.
+
+O objetivo não é produzir um relatório bonito. É entregar uma aplicação cuja integridade possa ser demonstrada por evidências técnicas reproduzíveis.
+
+Ao terminar, aguarde a auditoria independente do CC01.1.3.
+
+É EXPRESSAMENTE PROIBIDO iniciar CC01.2 automaticamente.

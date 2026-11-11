@@ -1,0 +1,15 @@
+{
+  "versao": "1.0.0-CC03.1.2-R1",
+  "idExecucao": "exec_20261101_R1",
+  "dataHora": "2026-11-01T17:22:00-08:00",
+  "arquivosProcessados": [],
+  "statusHomologacao": "PARCIAL",
+  "pendencias": [
+    "Arquivos ZIP oficiais (COTAHIST_D30102026.ZIP, COTAHIST_A2026.ZIP, dfp_cia_aberta_2025.zip, inf_mensal_fii_2026.zip, inf_mensal_fiagro_202609.zip) não encontrados no ambiente."
+  ],
+  "criteriosAtendidos": {
+    "limiteMemoriaPropagado": true,
+    "deduplicacaoSegura": true,
+    "SNAG11IdentidadeCorrigida": true
+  }
+}

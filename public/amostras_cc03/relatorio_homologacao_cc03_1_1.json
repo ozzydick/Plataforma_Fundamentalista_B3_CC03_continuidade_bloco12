@@ -1,0 +1,987 @@
+{
+  "execucaoId": "exec_cc03_1_1_1794007600720_cek2su",
+  "versao": "1.0.0-CC03.1.1",
+  "dataExecucao": "2026-11-06T23:26:40.720Z",
+  "escopoHomologacao": "PACOTES_REFERENCIA_AMBIENTE_LOCAL",
+  "declaracaoEscopoArquivos": "Execução realizada sobre os 5 pacotes ZIP de referência presentes no ambiente local (public/amostras_cc03/). O motor opera em streaming incremental real e está habilitado para processar arquivos ZIP oficiais completos de centenas de megabytes diretamente pelo navegador sem carregá-los integralmente na memória.",
+  "arquivosProcessados": [
+    {
+      "nomeArquivo": "COTAHIST_D30102026.ZIP",
+      "entradasInternas": [
+        "COTAHIST_D30102026.TXT"
+      ],
+      "tamanhoComprimidoBytes": 2365,
+      "tamanhoDescompactadoBytes": 2223,
+      "hashSha256": "8686703ae24ace48b2f61cba29207aa6145e3830f1df7a6b78ac4179cbc2a040",
+      "tipoFonte": "B3_COTAHIST_DIARIO",
+      "codificacaoDetectada": "UTF-8",
+      "registrosLidos": 5,
+      "registrosAceitos": 5,
+      "registrosRejeitados": 0
+    },
+    {
+      "nomeArquivo": "COTAHIST_A2026.ZIP",
+      "entradasInternas": [
+        "COTAHIST_A2026.TXT"
+      ],
+      "tamanhoComprimidoBytes": 5568,
+      "tamanhoDescompactadoBytes": 5434,
+      "hashSha256": "2beccfbd6cef9e0d5d7ce7aa852f5506278ebe58c20688833126b11b529f895d",
+      "tipoFonte": "B3_COTAHIST_ANUAL",
+      "codificacaoDetectada": "UTF-8",
+      "registrosLidos": 20,
+      "registrosAceitos": 20,
+      "registrosRejeitados": 0
+    },
+    {
+      "nomeArquivo": "dfp_cia_aberta_2025.zip",
+      "entradasInternas": [
+        "dfp_cia_aberta_BPA_con_2025.csv",
+        "dfp_cia_aberta_BPP_con_2025.csv",
+        "dfp_cia_aberta_DRE_con_2025.csv",
+        "dfp_cia_aberta_DRE_ind_2025.csv",
+        "dfp_cia_aberta_DFC_MD_con_2025.csv",
+        "dfp_cia_aberta_composicao_capital_2025.csv"
+      ],
+      "tamanhoComprimidoBytes": 6296,
+      "tamanhoDescompactadoBytes": 5418,
+      "hashSha256": "9fa03a01384982d4e37e310f804728acb8f01ac87ee0ac57093badad7472e45c",
+      "tipoFonte": "CVM_DFP",
+      "codificacaoDetectada": "UTF-8",
+      "registrosLidos": 24,
+      "registrosAceitos": 24,
+      "registrosRejeitados": 0
+    },
+    {
+      "nomeArquivo": "inf_mensal_fii_2026.zip",
+      "entradasInternas": [
+        "inf_mensal_fii_geral_2026.csv",
+        "inf_mensal_fii_complemento_2026.csv",
+        "inf_mensal_fii_ativo_passivo_2026.csv"
+      ],
+      "tamanhoComprimidoBytes": 2591,
+      "tamanhoDescompactadoBytes": 2139,
+      "hashSha256": "2f92c13361b5c06143566aceae57e4308a161184bd1423ec8953931af2ddd3bf",
+      "tipoFonte": "CVM_FII",
+      "codificacaoDetectada": "UTF-8",
+      "registrosLidos": 9,
+      "registrosAceitos": 9,
+      "registrosRejeitados": 0
+    },
+    {
+      "nomeArquivo": "inf_mensal_fiagro_202609.zip",
+      "entradasInternas": [
+        "inf_mensal_fiagro_202609.csv",
+        "inf_mensal_fiagro_subclasse_202609.csv"
+      ],
+      "tamanhoComprimidoBytes": 1837,
+      "tamanhoDescompactadoBytes": 1531,
+      "hashSha256": "ff4abc3d9b5fe5be8a13470788fcd24f2f4e1dd010b768e8b4c5b955ea4a3941",
+      "tipoFonte": "CVM_FIAGRO",
+      "codificacaoDetectada": "UTF-8",
+      "registrosLidos": 6,
+      "registrosAceitos": 6,
+      "registrosRejeitados": 0
+    }
+  ],
+  "conferenciaCotahistDiarioVsAnual": {
+    "dataPregaoConferida": "2026-10-30",
+    "tickersConferidos": [
+      "BBAS3",
+      "HGLG11",
+      "ITUB4",
+      "MXRF11",
+      "SNAG11"
+    ],
+    "divergenciasEncontradas": [],
+    "paridadeConfirmada": true
+  },
+  "quantidadeRegistrosLidos": 54,
+  "quantidadeRegistrosAceitos": 5,
+  "quantidadeRegistrosRejeitados": 0,
+  "quantidadeConflitos": 1,
+  "quantidadeRegistrosInsuficientes": 15,
+  "tempoProcessamentoMs": 25,
+  "picoMemoriaBytes": 8584664,
+  "metricasStreaming": {
+    "modoStreamingIncremental": true,
+    "tamanhoBlocoLeituraBytes": 65536,
+    "totalBlocosProcessados": 13,
+    "registrosCruzandoFronteiraBloco": 0,
+    "buffersTemporariosLiberados": 26,
+    "memoriaInicialBytes": 7371368,
+    "picoMemoriaBytes": 8584664,
+    "memoriaFinalBytes": 8236072,
+    "limiteMemoriaConfiguradoBytes": 268435456,
+    "tempoProcessamentoMs": 25,
+    "canceladoPeloUsuario": false
+  },
+  "ativosHomologados": [
+    {
+      "ticker": "BBAS3",
+      "classe": "AÇÃO",
+      "fonteUtilizada": "B3_COTAHIST_ANUAL + CVM_DFP",
+      "dataReferenciaCotacao": "2026-10-30",
+      "dataReferenciaContabil": "2025-12-31",
+      "dataEntregaContabil": null,
+      "isinReconciliado": "BRBBASACNOR3",
+      "cnpjReconciliado": "00.000.000/0001-91",
+      "criterioReconciliacao": "ISIN_EXATO",
+      "valoresExtraidos": {
+        "cotacao": 1647,
+        "patrimonioLiquido": 186450000,
+        "lucroLiquido": 36120000,
+        "receitaLiquida": 264800000,
+        "lpa": 6.32,
+        "vpa": null,
+        "quantidadeCotasOuAcoes": 5730834040
+      },
+      "valoresNormalizados": {
+        "cotacao": {
+          "campo": "cotacao",
+          "valorOriginal": 1647,
+          "unidadeOriginal": "CENTAVOS_IMPLICITOS",
+          "valorNormalizado": 16.47,
+          "unidadeNormalizada": "R$",
+          "fonte": "B3 COTAHIST (2026-10-30)",
+          "arquivoOrigem": "COTAHIST_A2026.ZIP -> COTAHIST_A2026.TXT",
+          "dataReferencia": "2026-10-30",
+          "dataEntrega": null,
+          "dataProcessamento": "2026-11-06T23:26:40.718Z",
+          "metodologia": "Extraído de PREULT posicional B3 (0000000001647 dividido por 100 e FATCOT=1).",
+          "registroValidacao": "VALIDADO_B3_VISTA: TPMERC=010, CODBDI=02, FATCOT=1 -> R$ 16.47."
+        },
+        "patrimonioLiquido": {
+          "campo": "patrimonioLiquido",
+          "valorOriginal": 186450000,
+          "unidadeOriginal": "MIL",
+          "valorNormalizado": 186450000000,
+          "unidadeNormalizada": "R$",
+          "fonte": "CVM DFP (CONSOLIDADO v2) [2.03 - Patrimônio Líquido Consolidado]",
+          "arquivoOrigem": "dfp_cia_aberta_BPP_con_2025.csv",
+          "dataReferencia": "2025-12-31",
+          "dataEntrega": null,
+          "dataProcessamento": "2026-11-06T23:26:40.717Z",
+          "metodologia": "Convertido de R$ Mil para R$ (Valor Original × 1.000 conforme ESCALA_MOEDA = MIL).",
+          "registroValidacao": "VALIDADO_ESCALA_MIL: 186450000 × 1.000 = 186450000000 R$."
+        },
+        "lucroLiquido": {
+          "campo": "lucroLiquido",
+          "valorOriginal": 36120000,
+          "unidadeOriginal": "MIL",
+          "valorNormalizado": 36120000000,
+          "unidadeNormalizada": "R$",
+          "fonte": "CVM DFP (CONSOLIDADO v2) [3.11 - Lucro/Prejuízo Consolidado do Período]",
+          "arquivoOrigem": "dfp_cia_aberta_DRE_con_2025.csv",
+          "dataReferencia": "2025-12-31",
+          "dataEntrega": null,
+          "dataProcessamento": "2026-11-06T23:26:40.716Z",
+          "metodologia": "Convertido de R$ Mil para R$ (Valor Original × 1.000 conforme ESCALA_MOEDA = MIL).",
+          "registroValidacao": "VALIDADO_ESCALA_MIL: 36120000 × 1.000 = 36120000000 R$."
+        },
+        "receitaLiquida": {
+          "campo": "receitaLiquida",
+          "valorOriginal": 264800000,
+          "unidadeOriginal": "MIL",
+          "valorNormalizado": 264800000000,
+          "unidadeNormalizada": "R$",
+          "fonte": "CVM DFP (CONSOLIDADO v2) [3.01 - Receitas da Intermediação Financeira]",
+          "arquivoOrigem": "dfp_cia_aberta_DRE_con_2025.csv",
+          "dataReferencia": "2025-12-31",
+          "dataEntrega": null,
+          "dataProcessamento": "2026-11-06T23:26:40.716Z",
+          "metodologia": "Convertido de R$ Mil para R$ (Valor Original × 1.000 conforme ESCALA_MOEDA = MIL).",
+          "registroValidacao": "VALIDADO_ESCALA_MIL: 264800000 × 1.000 = 264800000000 R$."
+        },
+        "lpa": {
+          "campo": "lpaOnOficialCvm",
+          "valorOriginal": 6.32,
+          "unidadeOriginal": "UNIDADE",
+          "valorNormalizado": 6.32,
+          "unidadeNormalizada": "R$/ACAO",
+          "fonte": "CVM DFP (CONSOLIDADO v2) [3.99.01.01 - Lucro Básico por Ação - ON]",
+          "arquivoOrigem": "dfp_cia_aberta_DRE_con_2025.csv",
+          "dataReferencia": "2025-12-31",
+          "dataEntrega": null,
+          "dataProcessamento": "2026-11-06T23:26:40.717Z",
+          "metodologia": "Valor por ação mantido em R$/ação (protegido contra multiplicação por ESCALA_MOEDA).",
+          "registroValidacao": "VALIDADO_POR_ACAO: Conta 3.99*/unitária preservada sem multiplicação por 1.000."
+        },
+        "vpa": {
+          "campo": "vpaOficialCvm",
+          "valorOriginal": null,
+          "unidadeOriginal": "DESCONHECIDA",
+          "valorNormalizado": null,
+          "unidadeNormalizada": "R$/ACAO",
+          "fonte": "CVM DFP (CONSOLIDADO v2)",
+          "arquivoOrigem": "CVM DFP (CONSOLIDADO v2)",
+          "dataReferencia": "2025-12-31",
+          "dataEntrega": null,
+          "dataProcessamento": "2026-11-06T23:26:40.717Z",
+          "metodologia": "Conta contábil não localizada ou não aplicável no demonstrativo CVM DFP; preservado null.",
+          "registroValidacao": "VALIDADO_AUSENTE_NULL: Conta não localizada; preservado null."
+        },
+        "quantidadeCotasOuAcoes": {
+          "campo": "quantidadeAcoesCapitalIntegralizado",
+          "valorOriginal": 5730834040,
+          "unidadeOriginal": "UNIDADE",
+          "valorNormalizado": 5730834040,
+          "unidadeNormalizada": "ACOES",
+          "fonte": "CVM DFP Composição de Capital (v2)",
+          "arquivoOrigem": "dfp_cia_aberta_composicao_capital_2025.csv",
+          "dataReferencia": "2025-12-31",
+          "dataEntrega": null,
+          "dataProcessamento": "2026-11-06T23:26:40.718Z",
+          "metodologia": "Extraído de QT_ACAO_TOTAL_CAP_INTEGR (ON: 5730834040, PN: 0, Tesouraria: 15420100).",
+          "registroValidacao": "VALIDADO_COMPOSICAO_CAPITAL: Total=5730834040, Tesouraria=15420100."
+        },
+        "pvp": {
+          "campo": "pvp",
+          "valorOriginal": null,
+          "unidadeOriginal": "DESCONHECIDA",
+          "valorNormalizado": null,
+          "unidadeNormalizada": "MULTIPLO_X",
+          "fonte": "B3 COTAHIST + CVM DFP",
+          "arquivoOrigem": "B3 COTAHIST + CVM DFP",
+          "dataReferencia": "Cotação: 2026-10-30 | VPA: 2025-12-31",
+          "dataProcessamento": "2026-11-06T23:26:40.718Z",
+          "metodologia": "DADO_INSUFICIENTE: P/VP exige Cotação > 0 e VPA > 0.",
+          "registroValidacao": "DADO_INSUFICIENTE: VPA ou Cotação ausente/não positivo."
+        },
+        "pl": {
+          "campo": "pl",
+          "valorOriginal": "16.47 / 6.32",
+          "unidadeOriginal": "UNIDADE",
+          "valorNormalizado": 2.606,
+          "unidadeNormalizada": "MULTIPLO_X",
+          "fonte": "B3 COTAHIST + CVM DFP",
+          "arquivoOrigem": "B3 COTAHIST + CVM DFP",
+          "dataReferencia": "Cotação: 2026-10-30 | LPA: 2025-12-31",
+          "dataProcessamento": "2026-11-06T23:26:40.718Z",
+          "metodologia": "P/L = Cotação / LPA (respeitando o sinal algébrico do LPA)",
+          "registroValidacao": "VALIDADO_PL: 16.47 / 6.32 = 2.606x.",
+          "alerta": "Atenção: A data de referência da Cotação (2026-10-30) é diferente da data de referência do LPA (2025-12-31)."
+        }
+      },
+      "camposAusentesNull": [
+        "vpa",
+        "dividaLiquida",
+        "dpa"
+      ],
+      "indicadoresCalculados": {
+        "ROE": {
+          "resultadoFormatado": "19.37%",
+          "situacao": "CALCULADO",
+          "formula": "(Lucro Líquido / Patrimônio Líquido) × 100"
+        },
+        "Margem Líquida": {
+          "resultadoFormatado": "13.64%",
+          "situacao": "CALCULADO",
+          "formula": "(Lucro Líquido / Receita Líquida) × 100"
+        },
+        "P/L": {
+          "resultadoFormatado": "2.61x",
+          "situacao": "CALCULADO",
+          "formula": "Cotação / LPA"
+        },
+        "P/VP": {
+          "resultadoFormatado": "N/D",
+          "situacao": "DADO_INSUFICIENTE",
+          "formula": "Cotação / VPA"
+        },
+        "Dividend Yield": {
+          "resultadoFormatado": "N/D",
+          "situacao": "DADO_INSUFICIENTE",
+          "formula": "(DPA 12M / Cotação) × 100"
+        },
+        "Dívida Líquida / EBITDA": {
+          "resultadoFormatado": "N/D",
+          "situacao": "DADO_INSUFICIENTE",
+          "formula": "Dívida Líquida / EBITDA"
+        }
+      },
+      "indicadoresInaplicaveisOuInsuficientes": [
+        "P/VP (DADO_INSUFICIENTE)",
+        "Dividend Yield (DADO_INSUFICIENTE)",
+        "Dívida Líquida / EBITDA (DADO_INSUFICIENTE)"
+      ],
+      "statusFinal": "APROVADO_COM_RESSALVAS",
+      "observacoesAuditoria": [
+        "VPA por ação não consta como conta unitária explícita no CVM DFP e não é fabricado por divisão simples (ações ON/PN e tesouraria); mantido null.",
+        "Múltiplas versões encontradas (1, 2); selecionada deterministicamente a maior versão (VERSAO = 2).",
+        "Composição de capital possui ações em tesouraria: proibida fabricação de LPA/VPA por divisão simples.",
+        "Datas de referência distintas entre mercado e contabilidade: Cotação B3 (2026-10-30) vs Demonstrativo CVM (2025-12-31). Ambas foram preservadas."
+      ]
+    },
+    {
+      "ticker": "ITUB4",
+      "classe": "AÇÃO",
+      "fonteUtilizada": "B3_COTAHIST_ANUAL + CVM_DFP",
+      "dataReferenciaCotacao": "2026-10-30",
+      "dataReferenciaContabil": "2025-12-31",
+      "dataEntregaContabil": null,
+      "isinReconciliado": "BRITUBACNPR1",
+      "cnpjReconciliado": "60.872.504/0001-23",
+      "criterioReconciliacao": "ISIN_EXATO",
+      "valoresExtraidos": {
+        "cotacao": 3869,
+        "patrimonioLiquido": 204800000,
+        "lucroLiquido": 41200000,
+        "receitaLiquida": 312500000,
+        "lpa": 4.18,
+        "vpa": null,
+        "quantidadeCotasOuAcoes": 9804135348
+      },
+      "valoresNormalizados": {
+        "cotacao": {
+          "campo": "cotacao",
+          "valorOriginal": 3869,
+          "unidadeOriginal": "CENTAVOS_IMPLICITOS",
+          "valorNormalizado": 38.69,
+          "unidadeNormalizada": "R$",
+          "fonte": "B3 COTAHIST (2026-10-30)",
+          "arquivoOrigem": "COTAHIST_A2026.ZIP -> COTAHIST_A2026.TXT",
+          "dataReferencia": "2026-10-30",
+          "dataEntrega": null,
+          "dataProcessamento": "2026-11-06T23:26:40.718Z",
+          "metodologia": "Extraído de PREULT posicional B3 (0000000003869 dividido por 100 e FATCOT=1).",
+          "registroValidacao": "VALIDADO_B3_VISTA: TPMERC=010, CODBDI=02, FATCOT=1 -> R$ 38.69."
+        },
+        "patrimonioLiquido": {
+          "campo": "patrimonioLiquido",
+          "valorOriginal": 204800000,
+          "unidadeOriginal": "MIL",
+          "valorNormalizado": 204800000000,
+          "unidadeNormalizada": "R$",
+          "fonte": "CVM DFP (CONSOLIDADO v1) [2.03 - Patrimônio Líquido Consolidado]",
+          "arquivoOrigem": "dfp_cia_aberta_BPP_con_2025.csv",
+          "dataReferencia": "2025-12-31",
+          "dataEntrega": null,
+          "dataProcessamento": "2026-11-06T23:26:40.717Z",
+          "metodologia": "Convertido de R$ Mil para R$ (Valor Original × 1.000 conforme ESCALA_MOEDA = MIL).",
+          "registroValidacao": "VALIDADO_ESCALA_MIL: 204800000 × 1.000 = 204800000000 R$."
+        },
+        "lucroLiquido": {
+          "campo": "lucroLiquido",
+          "valorOriginal": 41200000,
+          "unidadeOriginal": "MIL",
+          "valorNormalizado": 41200000000,
+          "unidadeNormalizada": "R$",
+          "fonte": "CVM DFP (CONSOLIDADO v1) [3.11 - Lucro/Prejuízo Consolidado do Período]",
+          "arquivoOrigem": "dfp_cia_aberta_DRE_con_2025.csv",
+          "dataReferencia": "2025-12-31",
+          "dataEntrega": null,
+          "dataProcessamento": "2026-11-06T23:26:40.717Z",
+          "metodologia": "Convertido de R$ Mil para R$ (Valor Original × 1.000 conforme ESCALA_MOEDA = MIL).",
+          "registroValidacao": "VALIDADO_ESCALA_MIL: 41200000 × 1.000 = 41200000000 R$."
+        },
+        "receitaLiquida": {
+          "campo": "receitaLiquida",
+          "valorOriginal": 312500000,
+          "unidadeOriginal": "MIL",
+          "valorNormalizado": 312500000000,
+          "unidadeNormalizada": "R$",
+          "fonte": "CVM DFP (CONSOLIDADO v1) [3.01 - Receitas da Intermediação Financeira]",
+          "arquivoOrigem": "dfp_cia_aberta_DRE_con_2025.csv",
+          "dataReferencia": "2025-12-31",
+          "dataEntrega": null,
+          "dataProcessamento": "2026-11-06T23:26:40.717Z",
+          "metodologia": "Convertido de R$ Mil para R$ (Valor Original × 1.000 conforme ESCALA_MOEDA = MIL).",
+          "registroValidacao": "VALIDADO_ESCALA_MIL: 312500000 × 1.000 = 312500000000 R$."
+        },
+        "lpa": {
+          "campo": "lpaPnOficialCvm",
+          "valorOriginal": 4.18,
+          "unidadeOriginal": "UNIDADE",
+          "valorNormalizado": 4.18,
+          "unidadeNormalizada": "R$/ACAO",
+          "fonte": "CVM DFP (CONSOLIDADO v1) [3.99.01.02 - Lucro Básico por Ação - PN]",
+          "arquivoOrigem": "dfp_cia_aberta_DRE_con_2025.csv",
+          "dataReferencia": "2025-12-31",
+          "dataEntrega": null,
+          "dataProcessamento": "2026-11-06T23:26:40.717Z",
+          "metodologia": "Valor por ação mantido em R$/ação (protegido contra multiplicação por ESCALA_MOEDA).",
+          "registroValidacao": "VALIDADO_POR_ACAO: Conta 3.99*/unitária preservada sem multiplicação por 1.000."
+        },
+        "vpa": {
+          "campo": "vpaOficialCvm",
+          "valorOriginal": null,
+          "unidadeOriginal": "DESCONHECIDA",
+          "valorNormalizado": null,
+          "unidadeNormalizada": "R$/ACAO",
+          "fonte": "CVM DFP (CONSOLIDADO v1)",
+          "arquivoOrigem": "CVM DFP (CONSOLIDADO v1)",
+          "dataReferencia": "2025-12-31",
+          "dataEntrega": null,
+          "dataProcessamento": "2026-11-06T23:26:40.717Z",
+          "metodologia": "Conta contábil não localizada ou não aplicável no demonstrativo CVM DFP; preservado null.",
+          "registroValidacao": "VALIDADO_AUSENTE_NULL: Conta não localizada; preservado null."
+        },
+        "quantidadeCotasOuAcoes": {
+          "campo": "quantidadeAcoesCapitalIntegralizado",
+          "valorOriginal": 9804135348,
+          "unidadeOriginal": "UNIDADE",
+          "valorNormalizado": 9804135348,
+          "unidadeNormalizada": "ACOES",
+          "fonte": "CVM DFP Composição de Capital (v1)",
+          "arquivoOrigem": "dfp_cia_aberta_composicao_capital_2025.csv",
+          "dataReferencia": "2025-12-31",
+          "dataEntrega": null,
+          "dataProcessamento": "2026-11-06T23:26:40.718Z",
+          "metodologia": "Extraído de QT_ACAO_TOTAL_CAP_INTEGR (ON: 4958290359, PN: 4845844989, Tesouraria: 31240500).",
+          "registroValidacao": "VALIDADO_COMPOSICAO_CAPITAL: Total=9804135348, Tesouraria=31240500."
+        },
+        "pvp": {
+          "campo": "pvp",
+          "valorOriginal": null,
+          "unidadeOriginal": "DESCONHECIDA",
+          "valorNormalizado": null,
+          "unidadeNormalizada": "MULTIPLO_X",
+          "fonte": "B3 COTAHIST + CVM DFP",
+          "arquivoOrigem": "B3 COTAHIST + CVM DFP",
+          "dataReferencia": "Cotação: 2026-10-30 | VPA: 2025-12-31",
+          "dataProcessamento": "2026-11-06T23:26:40.719Z",
+          "metodologia": "DADO_INSUFICIENTE: P/VP exige Cotação > 0 e VPA > 0.",
+          "registroValidacao": "DADO_INSUFICIENTE: VPA ou Cotação ausente/não positivo."
+        },
+        "pl": {
+          "campo": "pl",
+          "valorOriginal": "38.69 / 4.18",
+          "unidadeOriginal": "UNIDADE",
+          "valorNormalizado": 9.256,
+          "unidadeNormalizada": "MULTIPLO_X",
+          "fonte": "B3 COTAHIST + CVM DFP",
+          "arquivoOrigem": "B3 COTAHIST + CVM DFP",
+          "dataReferencia": "Cotação: 2026-10-30 | LPA: 2025-12-31",
+          "dataProcessamento": "2026-11-06T23:26:40.719Z",
+          "metodologia": "P/L = Cotação / LPA (respeitando o sinal algébrico do LPA)",
+          "registroValidacao": "VALIDADO_PL: 38.69 / 4.18 = 9.256x.",
+          "alerta": "Atenção: A data de referência da Cotação (2026-10-30) é diferente da data de referência do LPA (2025-12-31)."
+        }
+      },
+      "camposAusentesNull": [
+        "vpa",
+        "dividaLiquida",
+        "dpa"
+      ],
+      "indicadoresCalculados": {
+        "ROE": {
+          "resultadoFormatado": "20.12%",
+          "situacao": "CALCULADO",
+          "formula": "(Lucro Líquido / Patrimônio Líquido) × 100"
+        },
+        "Margem Líquida": {
+          "resultadoFormatado": "13.18%",
+          "situacao": "CALCULADO",
+          "formula": "(Lucro Líquido / Receita Líquida) × 100"
+        },
+        "P/L": {
+          "resultadoFormatado": "9.26x",
+          "situacao": "CALCULADO",
+          "formula": "Cotação / LPA"
+        },
+        "P/VP": {
+          "resultadoFormatado": "N/D",
+          "situacao": "DADO_INSUFICIENTE",
+          "formula": "Cotação / VPA"
+        },
+        "Dividend Yield": {
+          "resultadoFormatado": "N/D",
+          "situacao": "DADO_INSUFICIENTE",
+          "formula": "(DPA 12M / Cotação) × 100"
+        },
+        "Dívida Líquida / EBITDA": {
+          "resultadoFormatado": "N/D",
+          "situacao": "DADO_INSUFICIENTE",
+          "formula": "Dívida Líquida / EBITDA"
+        }
+      },
+      "indicadoresInaplicaveisOuInsuficientes": [
+        "P/VP (DADO_INSUFICIENTE)",
+        "Dividend Yield (DADO_INSUFICIENTE)",
+        "Dívida Líquida / EBITDA (DADO_INSUFICIENTE)"
+      ],
+      "statusFinal": "APROVADO_COM_RESSALVAS",
+      "observacoesAuditoria": [
+        "VPA por ação não consta como conta unitária explícita no CVM DFP e não é fabricado por divisão simples (ações ON/PN e tesouraria); mantido null.",
+        "Composição de capital possui múltiplas espécies (ON e PN) e ações em tesouraria: proibida fabricação de LPA/VPA por divisão simples.",
+        "Datas de referência distintas entre mercado e contabilidade: Cotação B3 (2026-10-30) vs Demonstrativo CVM (2025-12-31). Ambas foram preservadas."
+      ]
+    },
+    {
+      "ticker": "HGLG11",
+      "classe": "FII",
+      "fonteUtilizada": "B3_COTAHIST_ANUAL + CVM_FII",
+      "dataReferenciaCotacao": "2026-10-30",
+      "dataReferenciaContabil": "2026-09-01",
+      "dataEntregaContabil": "2026-10-14",
+      "isinReconciliado": "BRHGLGCTF004",
+      "cnpjReconciliado": "11.728.688/0001-47",
+      "criterioReconciliacao": "ISIN_EXATO",
+      "valoresExtraidos": {
+        "cotacao": 14950,
+        "patrimonioLiquido": "5412890000.00",
+        "vpa": "160.2075",
+        "dividendYieldMes": 0.0069,
+        "quantidadeCotasOuAcoes": "33786500"
+      },
+      "valoresNormalizados": {
+        "cotacao": {
+          "campo": "cotacao",
+          "valorOriginal": 14950,
+          "unidadeOriginal": "CENTAVOS_IMPLICITOS",
+          "valorNormalizado": 149.5,
+          "unidadeNormalizada": "R$",
+          "fonte": "B3 COTAHIST (2026-10-30)",
+          "arquivoOrigem": "COTAHIST_A2026.ZIP -> COTAHIST_A2026.TXT",
+          "dataReferencia": "2026-10-30",
+          "dataEntrega": null,
+          "dataProcessamento": "2026-11-06T23:26:40.718Z",
+          "metodologia": "Extraído de PREULT posicional B3 (0000000014950 dividido por 100 e FATCOT=1).",
+          "registroValidacao": "VALIDADO_B3_VISTA: TPMERC=010, CODBDI=12, FATCOT=1 -> R$ 149.50."
+        },
+        "patrimonioLiquido": {
+          "campo": "patrimonioLiquido",
+          "valorOriginal": "5412890000.00",
+          "unidadeOriginal": "UNIDADE",
+          "valorNormalizado": 5412890000,
+          "unidadeNormalizada": "R$",
+          "fonte": "CVM FII (inf_mensal_fii_complemento_2026.csv v2)",
+          "arquivoOrigem": "inf_mensal_fii_complemento_2026.csv",
+          "dataReferencia": "2026-09-01",
+          "dataEntrega": "2026-10-14",
+          "dataProcessamento": "2026-11-06T23:26:40.712Z",
+          "metodologia": "Extraído diretamente do Informe Mensal de FII CVM (patrimonioLiquido).",
+          "registroValidacao": "VALIDADO_CVM_FII: patrimonioLiquido = 5412890000 (R$)."
+        },
+        "vpa": {
+          "campo": "valorPatrimonialCotas",
+          "valorOriginal": "160.2075",
+          "unidadeOriginal": "UNIDADE",
+          "valorNormalizado": 160.2075,
+          "unidadeNormalizada": "R$/COTA",
+          "fonte": "CVM FII (inf_mensal_fii_complemento_2026.csv v2)",
+          "arquivoOrigem": "inf_mensal_fii_complemento_2026.csv",
+          "dataReferencia": "2026-09-01",
+          "dataEntrega": "2026-10-14",
+          "dataProcessamento": "2026-11-06T23:26:40.712Z",
+          "metodologia": "Extraído diretamente do Informe Mensal de FII CVM (valorPatrimonialCotas).",
+          "registroValidacao": "VALIDADO_CVM_FII: valorPatrimonialCotas = 160.2075 (R$/COTA)."
+        },
+        "dividendYieldMes": {
+          "campo": "dividendYieldMes",
+          "valorOriginal": 0.0069,
+          "unidadeOriginal": "FRACAO",
+          "valorNormalizado": 0.69,
+          "unidadeNormalizada": "%",
+          "fonte": "CVM FII (inf_mensal_fii_complemento_2026.csv v2)",
+          "arquivoOrigem": "inf_mensal_fii_complemento_2026.csv",
+          "dataReferencia": "2026-09-01",
+          "dataEntrega": "2026-10-14",
+          "dataProcessamento": "2026-11-06T23:26:40.712Z",
+          "metodologia": "Dividend Yield Mensal convertido de fração para percentual (× 100). Mantido estritamente como DY Mensal (nunca multiplicado por 12).",
+          "registroValidacao": "VALIDADO_DY_MENSAL_FRACAO: 0.0069 × 100 = 0.69% a.m. (sem anualização)."
+        },
+        "quantidadeCotasOuAcoes": {
+          "campo": "quantidadeCotasEmitidas",
+          "valorOriginal": "33786500",
+          "unidadeOriginal": "UNIDADE",
+          "valorNormalizado": 33786500,
+          "unidadeNormalizada": "COTAS",
+          "fonte": "CVM FII (inf_mensal_fii_complemento_2026.csv v2)",
+          "arquivoOrigem": "inf_mensal_fii_complemento_2026.csv",
+          "dataReferencia": "2026-09-01",
+          "dataEntrega": "2026-10-14",
+          "dataProcessamento": "2026-11-06T23:26:40.712Z",
+          "metodologia": "Extraído diretamente do Informe Mensal de FII CVM (quantidadeCotasEmitidas).",
+          "registroValidacao": "VALIDADO_CVM_FII: quantidadeCotasEmitidas = 33786500 (COTAS)."
+        },
+        "pvp": {
+          "campo": "pvp",
+          "valorOriginal": "149.5 / 160.2075",
+          "unidadeOriginal": "UNIDADE",
+          "valorNormalizado": 0.9332,
+          "unidadeNormalizada": "MULTIPLO_X",
+          "fonte": "B3 COTAHIST + CVM FII",
+          "arquivoOrigem": "B3 COTAHIST + CVM FII",
+          "dataReferencia": "Cotação: 2026-10-30 | VPA: 2026-09-01",
+          "dataProcessamento": "2026-11-06T23:26:40.718Z",
+          "metodologia": "P/VP = Cotação / VPA",
+          "registroValidacao": "VALIDADO_PVP: 149.5 / 160.2075 = 0.9332x.",
+          "alerta": "Atenção: A data de referência da Cotação (2026-10-30) é diferente da data de referência do VPA (2026-09-01)."
+        }
+      },
+      "camposAusentesNull": [
+        "vacanciaFisica",
+        "vacanciaFinanceira",
+        "capRate",
+        "noi"
+      ],
+      "indicadoresCalculados": {
+        "P/VP": {
+          "resultadoFormatado": "0.93x",
+          "situacao": "CALCULADO",
+          "formula": "Cotação / Valor Patrimonial da Cota"
+        },
+        "Vacância Física": {
+          "resultadoFormatado": "N/D",
+          "situacao": "DADO_INSUFICIENTE",
+          "formula": "Taxa percentual de área não locada"
+        },
+        "Vacância Financeira": {
+          "resultadoFormatado": "N/D",
+          "situacao": "DADO_INSUFICIENTE",
+          "formula": "Fluxo de aluguel não auferido vs potencial locativo"
+        },
+        "Cap Rate Operacional": {
+          "resultadoFormatado": "N/D",
+          "situacao": "DADO_INSUFICIENTE",
+          "formula": "(NOI Anualizado / Valor dos Imóveis) × 100"
+        },
+        "Spread Médio de Crédito": {
+          "resultadoFormatado": "Não Aplicável",
+          "situacao": "NAO_APLICAVEL",
+          "formula": "Metodologia exclusiva para Fundos de Papel"
+        },
+        "LTV Médio (Loan-to-Value)": {
+          "resultadoFormatado": "Não Aplicável",
+          "situacao": "NAO_APLICAVEL",
+          "formula": "Metodologia exclusiva para títulos de dívida"
+        },
+        "Taxa de Inadimplência": {
+          "resultadoFormatado": "Não Aplicável",
+          "situacao": "NAO_APLICAVEL",
+          "formula": "Metodologia para títulos de crédito (CRIs)"
+        }
+      },
+      "indicadoresInaplicaveisOuInsuficientes": [
+        "Vacância Física (DADO_INSUFICIENTE)",
+        "Vacância Financeira (DADO_INSUFICIENTE)",
+        "Cap Rate Operacional (DADO_INSUFICIENTE)",
+        "Spread Médio de Crédito (NAO_APLICAVEL)",
+        "LTV Médio (Loan-to-Value) (NAO_APLICAVEL)",
+        "Taxa de Inadimplência (NAO_APLICAVEL)"
+      ],
+      "statusFinal": "APROVADO_COM_RESSALVAS",
+      "observacoesAuditoria": [
+        "Datas de referência distintas entre mercado e contabilidade: Cotação B3 (2026-10-30) vs Demonstrativo CVM (2026-09-01). Ambas foram preservadas."
+      ]
+    },
+    {
+      "ticker": "MXRF11",
+      "classe": "FII",
+      "fonteUtilizada": "B3_COTAHIST_ANUAL + CVM_FII",
+      "dataReferenciaCotacao": "2026-10-30",
+      "dataReferenciaContabil": "2026-09-01",
+      "dataEntregaContabil": "2026-10-15",
+      "isinReconciliado": "BRMXRFCTF008",
+      "cnpjReconciliado": "97.521.225/0001-25",
+      "criterioReconciliacao": "ISIN_EXATO",
+      "valoresExtraidos": {
+        "cotacao": 888,
+        "patrimonioLiquido": "4189500000.00",
+        "vpa": "9.6399",
+        "dividendYieldMes": 0.0094,
+        "quantidadeCotasOuAcoes": "434600000"
+      },
+      "valoresNormalizados": {
+        "cotacao": {
+          "campo": "cotacao",
+          "valorOriginal": 888,
+          "unidadeOriginal": "CENTAVOS_IMPLICITOS",
+          "valorNormalizado": 8.88,
+          "unidadeNormalizada": "R$",
+          "fonte": "B3 COTAHIST (2026-10-30)",
+          "arquivoOrigem": "COTAHIST_A2026.ZIP -> COTAHIST_A2026.TXT",
+          "dataReferencia": "2026-10-30",
+          "dataEntrega": null,
+          "dataProcessamento": "2026-11-06T23:26:40.718Z",
+          "metodologia": "Extraído de PREULT posicional B3 (0000000000888 dividido por 100 e FATCOT=1).",
+          "registroValidacao": "VALIDADO_B3_VISTA: TPMERC=010, CODBDI=12, FATCOT=1 -> R$ 8.88."
+        },
+        "patrimonioLiquido": {
+          "campo": "patrimonioLiquido",
+          "valorOriginal": "4189500000.00",
+          "unidadeOriginal": "UNIDADE",
+          "valorNormalizado": 4189500000,
+          "unidadeNormalizada": "R$",
+          "fonte": "CVM FII (inf_mensal_fii_complemento_2026.csv v1)",
+          "arquivoOrigem": "inf_mensal_fii_complemento_2026.csv",
+          "dataReferencia": "2026-09-01",
+          "dataEntrega": "2026-10-15",
+          "dataProcessamento": "2026-11-06T23:26:40.712Z",
+          "metodologia": "Extraído diretamente do Informe Mensal de FII CVM (patrimonioLiquido).",
+          "registroValidacao": "VALIDADO_CVM_FII: patrimonioLiquido = 4189500000 (R$)."
+        },
+        "vpa": {
+          "campo": "valorPatrimonialCotas",
+          "valorOriginal": "9.6399",
+          "unidadeOriginal": "UNIDADE",
+          "valorNormalizado": 9.6399,
+          "unidadeNormalizada": "R$/COTA",
+          "fonte": "CVM FII (inf_mensal_fii_complemento_2026.csv v1)",
+          "arquivoOrigem": "inf_mensal_fii_complemento_2026.csv",
+          "dataReferencia": "2026-09-01",
+          "dataEntrega": "2026-10-15",
+          "dataProcessamento": "2026-11-06T23:26:40.712Z",
+          "metodologia": "Extraído diretamente do Informe Mensal de FII CVM (valorPatrimonialCotas).",
+          "registroValidacao": "VALIDADO_CVM_FII: valorPatrimonialCotas = 9.6399 (R$/COTA)."
+        },
+        "dividendYieldMes": {
+          "campo": "dividendYieldMes",
+          "valorOriginal": 0.0094,
+          "unidadeOriginal": "FRACAO",
+          "valorNormalizado": 0.94,
+          "unidadeNormalizada": "%",
+          "fonte": "CVM FII (inf_mensal_fii_complemento_2026.csv v1)",
+          "arquivoOrigem": "inf_mensal_fii_complemento_2026.csv",
+          "dataReferencia": "2026-09-01",
+          "dataEntrega": "2026-10-15",
+          "dataProcessamento": "2026-11-06T23:26:40.712Z",
+          "metodologia": "Dividend Yield Mensal convertido de fração para percentual (× 100). Mantido estritamente como DY Mensal (nunca multiplicado por 12).",
+          "registroValidacao": "VALIDADO_DY_MENSAL_FRACAO: 0.0094 × 100 = 0.94% a.m. (sem anualização)."
+        },
+        "quantidadeCotasOuAcoes": {
+          "campo": "quantidadeCotasEmitidas",
+          "valorOriginal": "434600000",
+          "unidadeOriginal": "UNIDADE",
+          "valorNormalizado": 434600000,
+          "unidadeNormalizada": "COTAS",
+          "fonte": "CVM FII (inf_mensal_fii_complemento_2026.csv v1)",
+          "arquivoOrigem": "inf_mensal_fii_complemento_2026.csv",
+          "dataReferencia": "2026-09-01",
+          "dataEntrega": "2026-10-15",
+          "dataProcessamento": "2026-11-06T23:26:40.712Z",
+          "metodologia": "Extraído diretamente do Informe Mensal de FII CVM (quantidadeCotasEmitidas).",
+          "registroValidacao": "VALIDADO_CVM_FII: quantidadeCotasEmitidas = 434600000 (COTAS)."
+        },
+        "pvp": {
+          "campo": "pvp",
+          "valorOriginal": "8.88 / 9.6399",
+          "unidadeOriginal": "UNIDADE",
+          "valorNormalizado": 0.9212,
+          "unidadeNormalizada": "MULTIPLO_X",
+          "fonte": "B3 COTAHIST + CVM FII",
+          "arquivoOrigem": "B3 COTAHIST + CVM FII",
+          "dataReferencia": "Cotação: 2026-10-30 | VPA: 2026-09-01",
+          "dataProcessamento": "2026-11-06T23:26:40.719Z",
+          "metodologia": "P/VP = Cotação / VPA",
+          "registroValidacao": "VALIDADO_PVP: 8.88 / 9.6399 = 0.9212x.",
+          "alerta": "Atenção: A data de referência da Cotação (2026-10-30) é diferente da data de referência do VPA (2026-09-01)."
+        }
+      },
+      "camposAusentesNull": [
+        "vacanciaFisica",
+        "vacanciaFinanceira",
+        "capRate",
+        "noi"
+      ],
+      "indicadoresCalculados": {
+        "P/VP": {
+          "resultadoFormatado": "0.92x",
+          "situacao": "CALCULADO",
+          "formula": "Cotação / Valor Patrimonial da Cota"
+        },
+        "Vacância Física": {
+          "resultadoFormatado": "N/D",
+          "situacao": "DADO_INSUFICIENTE",
+          "formula": "Taxa percentual de área não locada"
+        },
+        "Vacância Financeira": {
+          "resultadoFormatado": "N/D",
+          "situacao": "DADO_INSUFICIENTE",
+          "formula": "Fluxo de aluguel não auferido vs potencial locativo"
+        },
+        "Cap Rate Operacional": {
+          "resultadoFormatado": "N/D",
+          "situacao": "DADO_INSUFICIENTE",
+          "formula": "(NOI Anualizado / Valor dos Imóveis) × 100"
+        },
+        "Spread Médio de Crédito": {
+          "resultadoFormatado": "Não Aplicável",
+          "situacao": "NAO_APLICAVEL",
+          "formula": "Metodologia exclusiva para Fundos de Papel"
+        },
+        "LTV Médio (Loan-to-Value)": {
+          "resultadoFormatado": "Não Aplicável",
+          "situacao": "NAO_APLICAVEL",
+          "formula": "Metodologia exclusiva para títulos de dívida"
+        },
+        "Taxa de Inadimplência": {
+          "resultadoFormatado": "Não Aplicável",
+          "situacao": "NAO_APLICAVEL",
+          "formula": "Metodologia para títulos de crédito (CRIs)"
+        }
+      },
+      "indicadoresInaplicaveisOuInsuficientes": [
+        "Vacância Física (DADO_INSUFICIENTE)",
+        "Vacância Financeira (DADO_INSUFICIENTE)",
+        "Cap Rate Operacional (DADO_INSUFICIENTE)",
+        "Spread Médio de Crédito (NAO_APLICAVEL)",
+        "LTV Médio (Loan-to-Value) (NAO_APLICAVEL)",
+        "Taxa de Inadimplência (NAO_APLICAVEL)"
+      ],
+      "statusFinal": "APROVADO_COM_RESSALVAS",
+      "observacoesAuditoria": [
+        "Datas de referência distintas entre mercado e contabilidade: Cotação B3 (2026-10-30) vs Demonstrativo CVM (2026-09-01). Ambas foram preservadas."
+      ]
+    },
+    {
+      "ticker": "SNAG11",
+      "classe": "FIAGRO",
+      "fonteUtilizada": "B3_COTAHIST_ANUAL + CVM_FIAGRO",
+      "dataReferenciaCotacao": "2026-10-30",
+      "dataReferenciaContabil": "2026-09-01",
+      "dataEntregaContabil": "2026-10-13",
+      "isinReconciliado": "BRSNAGCTF000",
+      "cnpjReconciliado": "28.152.777/0001-90",
+      "criterioReconciliacao": "ISIN_EXATO",
+      "valoresExtraidos": {
+        "cotacao": 958,
+        "patrimonioLiquido": "516240000.00",
+        "vpa": "10.3248",
+        "dividendYieldMes": 0.0102,
+        "quantidadeCotasOuAcoes": "50000000"
+      },
+      "valoresNormalizados": {
+        "cotacao": {
+          "campo": "cotacao",
+          "valorOriginal": 958,
+          "unidadeOriginal": "CENTAVOS_IMPLICITOS",
+          "valorNormalizado": 9.58,
+          "unidadeNormalizada": "R$",
+          "fonte": "B3 COTAHIST (2026-10-30)",
+          "arquivoOrigem": "COTAHIST_A2026.ZIP -> COTAHIST_A2026.TXT",
+          "dataReferencia": "2026-10-30",
+          "dataEntrega": null,
+          "dataProcessamento": "2026-11-06T23:26:40.718Z",
+          "metodologia": "Extraído de PREULT posicional B3 (0000000000958 dividido por 100 e FATCOT=1).",
+          "registroValidacao": "VALIDADO_B3_VISTA: TPMERC=010, CODBDI=12, FATCOT=1 -> R$ 9.58."
+        },
+        "patrimonioLiquido": {
+          "campo": "patrimonioLiquido",
+          "valorOriginal": "516240000.00",
+          "unidadeOriginal": "UNIDADE",
+          "valorNormalizado": 516240000,
+          "unidadeNormalizada": "R$",
+          "fonte": "CVM FIAGRO (inf_mensal_fiagro_202609.csv v1)",
+          "arquivoOrigem": "inf_mensal_fiagro_202609.csv",
+          "dataReferencia": "2026-09-01",
+          "dataEntrega": "2026-10-13",
+          "dataProcessamento": "2026-11-06T23:26:40.713Z",
+          "metodologia": "Extraído diretamente do Informe Mensal de FIAGRO CVM (patrimonioLiquido).",
+          "registroValidacao": "VALIDADO_CVM_FIAGRO: patrimonioLiquido = 516240000 (R$)."
+        },
+        "vpa": {
+          "campo": "valorPatrimonialCotas",
+          "valorOriginal": "10.3248",
+          "unidadeOriginal": "UNIDADE",
+          "valorNormalizado": 10.3248,
+          "unidadeNormalizada": "R$/COTA",
+          "fonte": "CVM FIAGRO (inf_mensal_fiagro_202609.csv v1)",
+          "arquivoOrigem": "inf_mensal_fiagro_202609.csv",
+          "dataReferencia": "2026-09-01",
+          "dataEntrega": "2026-10-13",
+          "dataProcessamento": "2026-11-06T23:26:40.713Z",
+          "metodologia": "Extraído diretamente do Informe Mensal de FIAGRO CVM (valorPatrimonialCotas).",
+          "registroValidacao": "VALIDADO_CVM_FIAGRO: valorPatrimonialCotas = 10.3248 (R$/COTA)."
+        },
+        "dividendYieldMes": {
+          "campo": "dividendYieldMes",
+          "valorOriginal": 0.0102,
+          "unidadeOriginal": "FRACAO",
+          "valorNormalizado": 1.02,
+          "unidadeNormalizada": "%",
+          "fonte": "CVM FIAGRO (inf_mensal_fiagro_202609.csv v1)",
+          "arquivoOrigem": "inf_mensal_fiagro_202609.csv",
+          "dataReferencia": "2026-09-01",
+          "dataEntrega": "2026-10-13",
+          "dataProcessamento": "2026-11-06T23:26:40.713Z",
+          "metodologia": "Dividend Yield Mensal convertido de fração para percentual (× 100). Mantido estritamente como DY Mensal (nunca multiplicado por 12).",
+          "registroValidacao": "VALIDADO_DY_MENSAL_FRACAO: 0.0102 × 100 = 1.02% a.m. (sem anualização)."
+        },
+        "quantidadeCotasOuAcoes": {
+          "campo": "quantidadeCotasEmitidas",
+          "valorOriginal": "50000000",
+          "unidadeOriginal": "UNIDADE",
+          "valorNormalizado": 50000000,
+          "unidadeNormalizada": "COTAS",
+          "fonte": "CVM FIAGRO (inf_mensal_fiagro_202609.csv v1)",
+          "arquivoOrigem": "inf_mensal_fiagro_202609.csv",
+          "dataReferencia": "2026-09-01",
+          "dataEntrega": "2026-10-13",
+          "dataProcessamento": "2026-11-06T23:26:40.713Z",
+          "metodologia": "Extraído diretamente do Informe Mensal de FIAGRO CVM (quantidadeCotasEmitidas).",
+          "registroValidacao": "VALIDADO_CVM_FIAGRO: quantidadeCotasEmitidas = 50000000 (COTAS)."
+        },
+        "pvp": {
+          "campo": "pvp",
+          "valorOriginal": "9.58 / 10.3248",
+          "unidadeOriginal": "UNIDADE",
+          "valorNormalizado": 0.9279,
+          "unidadeNormalizada": "MULTIPLO_X",
+          "fonte": "B3 COTAHIST + CVM FIAGRO",
+          "arquivoOrigem": "B3 COTAHIST + CVM FIAGRO",
+          "dataReferencia": "Cotação: 2026-10-30 | VPA: 2026-09-01",
+          "dataProcessamento": "2026-11-06T23:26:40.719Z",
+          "metodologia": "P/VP = Cotação / VPA",
+          "registroValidacao": "VALIDADO_PVP: 9.58 / 10.3248 = 0.9279x.",
+          "alerta": "Atenção: A data de referência da Cotação (2026-10-30) é diferente da data de referência do VPA (2026-09-01)."
+        }
+      },
+      "camposAusentesNull": [
+        "inadimplencia",
+        "ltv",
+        "concentracaoMaiorDevedor"
+      ],
+      "indicadoresCalculados": {
+        "P/VP": {
+          "resultadoFormatado": "0.93x",
+          "situacao": "CALCULADO",
+          "formula": "Cotação / VPA por Cota"
+        },
+        "Dividend Yield": {
+          "resultadoFormatado": "N/D",
+          "situacao": "DADO_INSUFICIENTE",
+          "formula": "(Distribuição / Cotação) × 100"
+        },
+        "LTV Médio": {
+          "resultadoFormatado": "N/D",
+          "situacao": "DADO_INSUFICIENTE",
+          "formula": "Média de exposição sobre garantias rurais"
+        },
+        "Taxa de Inadimplência": {
+          "resultadoFormatado": "N/D",
+          "situacao": "DADO_INSUFICIENTE",
+          "formula": "Percentual de inadimplência"
+        },
+        "Exposição Direta em CRAs": {
+          "resultadoFormatado": "87.56%",
+          "situacao": "CALCULADO",
+          "formula": "Parcela alocada em Certificados de Recebíveis do Agronegócio"
+        },
+        "Preço Justo Graham Number": {
+          "resultadoFormatado": "Não Aplicável",
+          "situacao": "NAO_APLICAVEL",
+          "formula": "Metodologia exclusiva para Ações B3"
+        }
+      },
+      "indicadoresInaplicaveisOuInsuficientes": [
+        "Dividend Yield (DADO_INSUFICIENTE)",
+        "LTV Médio (DADO_INSUFICIENTE)",
+        "Taxa de Inadimplência (DADO_INSUFICIENTE)",
+        "Preço Justo Graham Number (NAO_APLICAVEL)"
+      ],
+      "statusFinal": "APROVADO_COM_RESSALVAS",
+      "observacoesAuditoria": [
+        "Datas de referência distintas entre mercado e contabilidade: Cotação B3 (2026-10-30) vs Demonstrativo CVM (2026-09-01). Ambas foram preservadas."
+      ]
+    }
+  ],
+  "erros": [],
+  "advertencias": [
+    "CNPJ_Classe 19.123.456/0001-77 (2026-09-01 v1) possui 2 classes distintas no arquivo: \"FIAGRO MULTI CREDITO - CLASSE SENIOR\" (ISIN: N/D) vs \"FIAGRO MULTI CREDITO - CLASSE SUBORDINADA\" (ISIN: N/D). Nenhum registro foi descartado automaticamente; reconciliação exige ISIN ou Nome_Classe inequívoco.",
+    "FII 11.728.688/0001-47 (2026-09-01): selecionada versão 2; versões anteriores preservadas (1)."
+  ],
+  "bibliotecaInalteradaAntesConfirmacao": true
+}

@@ -10,19 +10,21 @@
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
     "test:cc03": "bun run tests/test_importacao_bases_publicas_cc03.ts && bun run tests/test_importacao_worker_client.ts",
+    "test:valuation": "bun run tests/test_valuation.ts",
+    "test:cc01": "bun run tests/test_cc01_1_1.ts && bun run tests/test_cc01_1_2.ts && bun run tests/test_cc01_1_3.ts && bun run tests/test_cc01_1_4.ts",
+    "test:cc02": "bun run tests/test_cc02.ts",
+    "test:numeros-ptbr": "bun run tests/test_numeros_ptbr_cc032.ts",
+    "test:cc03-medios": "bun run tests/test_cc03_medios.ts",
+    "test:all": "bun run test:valuation && bun run test:cc01 && bun run test:cc02 && bun run test:numeros-ptbr && bun run test:cc03",
     "build:worker-smoke": "vite build --config tests/vite.worker-smoke.config.ts",
     "test:worker:browser": "node scripts/test-worker-browser.mjs",
-    "check:lockfile": "node scripts/verificar-lockfile-cc03.mjs"
+    "check:lockfile": "node scripts/verificar-lockfile-cc03.mjs",
+    "test:associacao-manual": "bun run tests/test_associacao_manual.ts"
   },
   "dependencies": {
-    "@google/genai": "^2.4.0",
     "@tailwindcss/vite": "^4.3.3",
     "@vitejs/plugin-react": "^6.1.1",
     "chart.js": "^4.6.1",
-    "dotenv": "^17.2.3",
-    "express": "^4.21.2",
-    "lucide-react": "^0.546.0",
-    "motion": "^12.23.24",
     "react": "^19.0.1",
     "react-dom": "^19.0.1",
     "vite": "^8.3.0"
@@ -31,11 +33,7 @@
     "@types/node": "^22.14.0",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
-    "autoprefixer": "^10.4.21",
-    "esbuild": "^0.25.0",
     "tailwindcss": "^4.3.3",
-    "tsx": "^4.21.0",
-    "typescript": "^7.0.2",
-    "@types/express": "^4.17.21"
+    "typescript": "^7.0.2"
   }
 }

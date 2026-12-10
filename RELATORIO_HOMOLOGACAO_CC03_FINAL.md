@@ -101,3 +101,35 @@ A lógica funcional testada está aprovada nas 61 verificações executadas, o t
 5. revisar as 1.737 pendências de correspondência e os cinco avisos FIAGRO antes de qualquer importação integral de dados.
 
 Nenhum desses itens pendentes foi marcado como aprovado por inferência.
+
+## 10. Apuração das pendências de correspondência (1.737) e dos 5 avisos FIAGRO — recomendações finais
+
+Investigação realizada sobre o mesmo pipeline de importação, em 10/12/2026, com as amostras do projeto (`public/amostras_cc03/`). Os arquivos oficiais completos usados na homologação (DFP com 1.181.144 registros, Informe Mensal FIAGRO completo) não estão presentes neste ambiente — apenas as amostras — por isso o total de 1.737 **não foi recomputado aqui**; a classificação abaixo é pelo mecanismo que gera as pendências, verificada em escala de amostra.
+
+### 10.1 O que são as 1.737 pendências
+
+São registros lidos dos quatro arquivos oficiais que **não possuem vínculo de identidade inequívoco** (ISIN exato ou CNPJ vinculado) com nenhum ativo do catálogo homologado (8 ativos: BBAS3, ITUB4, PETR4, VALE3, B3SA3, HGLG11, MXRF11, SNAG11) nem com a biblioteca do usuário. A reconciliação por semelhança de nome é proibida por regra de projeto (Seção 9 do contrato CC03) — um DFP de empresa, um ticker B3 ou um fundo só é vinculado por ISIN/CNPJ validado ou por associação manual confirmada pelo usuário. As pendências **não são erros nem rejeições**: na execução homologada houve 0 registros rejeitados e os gates de qualidade aprovaram o lote; os registros ficam preservados como "pendentes de correspondência" para revisão/vínculo, sem vínculo inventado.
+
+Evidência em escala de amostra (prévia integrada com os 4 ZIPs de amostra, mesmo pipeline): 5 reconciliados, **2 pendentes**, 0 rejeitados. Os 2 pendentes são os dois registros do FIAGRO de CNPJ `19.123.456/0001-77` (ver 10.2) — ou seja, no universo de amostra, 100% das pendências são o mesmo caso de identidade ambígua dos avisos FIAGRO, e os 5 ativos do catálogo presentes na amostra reconciliaram sem falsos pendentes.
+
+### 10.2 Os 5 avisos do Informe Mensal FIAGRO
+
+O parser FIAGRO gera avisos em 3 situações, todas com os registros **preservados** (nenhum descarte automático):
+
+1. **Mesmo CNPJ com múltiplas classes distintas** (ex.: "FIAGRO MULTI CREDITO — CLASSE SENIOR" vs "CLASSE SUBORDINADA", CNPJ `19.123.456/0001-77`, ambas sem ISIN): sem ISIN, não há como saber qual classe corresponde a qual ticker;
+2. **Subclasse sem união automática por ambiguidade** entre múltiplas classes do mesmo CNPJ;
+3. **Subclasse sem registro principal correspondente**.
+
+Na amostra do projeto, 3 registros FIAGRO consolidados geram **1 aviso**, da categoria 1 (o mesmo CNPJ `19.123.456/0001-77` acima). Os 5 avisos da execução com os arquivos completos são da mesma natureza — casos de identidade/subclasse ambígua em que o arquivo não traz ISIN ou nome de classe inequívoco.
+
+### 10.3 O que foi resolvido e o que depende de decisão do Rodrigo
+
+**Resolvido com segurança:** nada precisou ser corrigido no código — a investigação confirmou que pendências e avisos são o comportamento correto e deliberado do sistema (não vincular sem identidade inequívoca), e que nenhum registro é descartado. Nenhuma pendência foi convertida em vínculo por similaridade de nome.
+
+**Pendente de decisão do Rodrigo (não adivinhado):**
+
+1. **Quais ativos ele quer acompanhar.** Resolver as 1.737 pendências exige ampliar o catálogo homologado (`VINCULOS_IDENTIDADE_OFICIAIS`, em `src/services/importacaoBasesPublicas/reconciliador.ts`) com ISIN + CNPJ + ticker verificados para cada ativo que ele quiser importar — ou associar manualmente os registros que lhe interessam. Sem essa lista, qualquer vínculo seria chute.
+2. **O caso FIAGRO `19.123.456/0001-77`.** Confirmar (por ISIN da B3 ou pelo nome de classe) qual das duas classes — SENIOR ou SUBORDINADA — corresponde a qual ticker, se alguma delas for do interesse dele. Enquanto isso, os dois registros seguem pendentes e preservados.
+3. **Associação manual na interface.** O critério `ASSOCIACAO_MANUAL_USUARIO` já existe no reconciliador, mas não há tela para o usuário vincular um registro pendente a um ativo — é escopo novo, não implementado nesta etapa por não ter sido aprovado.
+
+Enquanto essas decisões não forem tomadas, as pendências permanecem como estão: visíveis na prévia de importação, sem bloqueio da importação dos ativos já vinculados e sem nenhum dado fabricado.

@@ -23,7 +23,8 @@
     "test:catalogo-b3": "bun run tests/test_catalogo_b3.ts",
     "test:cotacoes": "bun run tests/test_cotacoes_automaticas.ts",
     "test:painel": "bun run tests/test_painel_fundamentalista.ts",
-    "test:fundamentos": "bun run tests/test_fundamentos_automaticos.ts"
+    "test:fundamentos": "bun run tests/test_fundamentos_automaticos.ts",
+    "test:otimo-compra": "bun run tests/test_otimo_compra.ts"
   },
   "dependencies": {
     "@tailwindcss/vite": "^4.3.3",

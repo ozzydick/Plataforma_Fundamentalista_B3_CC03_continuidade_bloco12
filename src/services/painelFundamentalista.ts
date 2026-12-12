@@ -56,6 +56,15 @@ export type ClassificacaoSituacao =
   | 'Desfavorável'
   | 'Análise incompleta';
 
+export interface OtimoCompra {
+  elegivel: boolean;
+  motivos: string[];
+  /** Menor margem entre os modelos aplicáveis (ação) ou desconto
+   * patrimonial (fundo), em %. Usada só para ordenar a lista. */
+  margemOrdenacao: number | null;
+  criterio: string;
+}
+
 export interface PainelFundamentalista {
   setor: string | null;
   financeiro: boolean;
@@ -67,6 +76,9 @@ export interface PainelFundamentalista {
     favoraveis: string[];
     atencao: string[];
     faltando: string[];
+    /** Alertas graves que impedem Favorável/selo. */
+    graves: number;
+    otimoCompra: OtimoCompra;
     regras: string;
   };
 }
@@ -206,6 +218,92 @@ export interface MargensValuation {
   graham: 'positiva' | 'negativa' | 'zero' | 'inaplicavel';
   bazin: 'positiva' | 'negativa' | 'zero' | 'inaplicavel';
   dcf: 'positiva' | 'negativa' | 'zero' | 'inaplicavel';
+  /** Margem de segurança em %: (valor estimado − cotação) / valor estimado. */
+  grahamPct?: number | null;
+  bazinPct?: number | null;
+  dcfPct?: number | null;
+}
+
+export const CRITERIO_OTIMO_ACAO =
+  'Selo “Ótimo para compra pelos critérios” (ação): situação Favorável, análise completa, ' +
+  'nenhum alerta grave e margem de segurança positiva em TODOS os modelos aplicáveis ' +
+  '(mínimo de 2 entre Graham, Bazin com yield alvo de 6% e DCF com premissas padrão ' +
+  '10%/5%/3%/5 anos quando FCL e ações em circulação constam da DFP). ' +
+  'Diagnóstico dos critérios do sistema, não recomendação de compra/venda.';
+export const CRITERIO_OTIMO_FUNDO =
+  'Selo “Ótimo para compra pelos critérios” (FII/FIAGRO): situação Favorável, análise ' +
+  'completa, nenhum alerta grave, P/VP abaixo de 1 (desconto patrimonial), DY entre 6% e ' +
+  '20% e, quando há mediana de pares (n≥5), P/VP até a mediana e DY a partir da mediana. ' +
+  'Diagnóstico dos critérios do sistema, não recomendação de compra/venda.';
+
+function otimoAcao(
+  classificacao: ClassificacaoSituacao, faltando: string[], graves: number,
+  margens?: MargensValuation | null
+): OtimoCompra {
+  const modelos: Array<[string, string, number | null | undefined]> = margens
+    ? [
+        ['Graham', margens.graham, margens.grahamPct],
+        ['Bazin', margens.bazin, margens.bazinPct],
+        ['DCF', margens.dcf, margens.dcfPct]
+      ]
+    : [];
+  const aplicaveis = modelos.filter(([, c]) => c !== 'inaplicavel');
+  const motivos: string[] = [];
+  if (classificacao !== 'Favorável') motivos.push(`Situação é ${classificacao}, não Favorável.`);
+  if (faltando.length > 0) motivos.push(`Análise incompleta: falta ${faltando.join('; ')}.`);
+  if (graves > 0) motivos.push(`${graves} alerta(s) grave(s) ativo(s).`);
+  if (aplicaveis.length < 2) {
+    motivos.push(`Só ${aplicaveis.length} modelo(s) de valuation aplicável(is); o selo exige pelo menos 2.`);
+  }
+  for (const [nome, classe, pct] of aplicaveis) {
+    if (classe !== 'positiva' || !num(pct) || pct <= 0) {
+      motivos.push(`Margem do ${nome} não é positiva (${num(pct) ? fmtPct(pct) : classe}).`);
+    }
+  }
+  const elegivel = motivos.length === 0;
+  return {
+    elegivel,
+    motivos: elegivel
+      ? aplicaveis.map(([nome, , pct]) => `Margem de segurança ${nome}: ${fmtPct(pct ?? null)}.`)
+      : motivos,
+    margemOrdenacao: elegivel
+      ? Math.min(...aplicaveis.map(([, , pct]) => pct as number))
+      : null,
+    criterio: CRITERIO_OTIMO_ACAO
+  };
+}
+
+function otimoFundo(
+  classificacao: ClassificacaoSituacao, faltando: string[], graves: number,
+  pvp: number | null, dy: number | null, comp: ComparativoSetorial[]
+): OtimoCompra {
+  const motivos: string[] = [];
+  if (classificacao !== 'Favorável') motivos.push(`Situação é ${classificacao}, não Favorável.`);
+  if (faltando.length > 0) motivos.push(`Análise incompleta: falta ${faltando.join('; ')}.`);
+  if (graves > 0) motivos.push(`${graves} alerta(s) grave(s) ativo(s).`);
+  if (pvp === null || pvp >= 1) motivos.push(`P/VP ${pvp === null ? 'sem dado' : fmtX(pvp)}: sem desconto patrimonial.`);
+  if (dy === null || dy < 6 || dy > 20) motivos.push(`DY ${dy === null ? 'sem dado' : fmtPct(dy)} fora da faixa de 6% a 20%.`);
+  const medPvp = comp.find((c) => c.multiplo === 'P/VP');
+  const medDy = comp.find((c) => c.multiplo === 'DY');
+  if (medPvp?.mediana != null && pvp !== null && pvp > medPvp.mediana) {
+    motivos.push(`P/VP ${fmtX(pvp)} acima da mediana dos pares ${fmtX(medPvp.mediana)} (n=${medPvp.n}).`);
+  }
+  if (medDy?.mediana != null && dy !== null && dy < medDy.mediana) {
+    motivos.push(`DY ${fmtPct(dy)} abaixo da mediana dos pares ${fmtPct(medDy.mediana)} (n=${medDy.n}).`);
+  }
+  const elegivel = motivos.length === 0;
+  return {
+    elegivel,
+    motivos: elegivel
+      ? [
+          `Desconto patrimonial de ${fmtPct((1 - (pvp as number)) * 100)} (P/VP ${fmtX(pvp)}).`,
+          `DY de ${fmtPct(dy)}` +
+            (medDy?.mediana != null ? `, a partir da mediana dos pares ${fmtPct(medDy.mediana)} (n=${medDy.n}).` : '.')
+        ]
+      : motivos,
+    margemOrdenacao: elegivel ? (1 - (pvp as number)) * 100 : null,
+    criterio: CRITERIO_OTIMO_FUNDO
+  };
 }
 
 export function montarPainelAcao(params: {
@@ -214,6 +312,9 @@ export function montarPainelAcao(params: {
   biblioteca: AtivoFundamentalista[];
   mercado?: AgregadoMercado | null;
   margens?: MargensValuation | null;
+  /** Varredura da biblioteca inteira pode pular o comparativo (não entra
+   * na classificação nem no selo da ação) para ficar leve. */
+  incluirComparativo?: boolean;
 }): PainelFundamentalista {
   const { ativo, biblioteca } = params;
   const d = params.ficha?.dadosAcao;
@@ -482,10 +583,10 @@ export function montarPainelAcao(params: {
     }
   }
 
-  const pares = setor
+  const pares = setor && params.incluirComparativo !== false
     ? biblioteca.filter((a) => a.classe === 'AÇÃO' && a.ticker !== ativo.ticker && setorDoAtivo(a.ticker) === setor)
     : [];
-  const comp = comparativo(ativo, pares, true);
+  const comp = params.incluirComparativo === false ? [] : comparativo(ativo, pares, true);
 
   let classificacao: ClassificacaoSituacao;
   if (faltando.length > 0) classificacao = 'Análise incompleta';
@@ -507,6 +608,8 @@ export function montarPainelAcao(params: {
       favoraveis,
       atencao,
       faltando,
+      graves,
+      otimoCompra: otimoAcao(classificacao, faltando, graves, params.margens),
       regras:
         'Regras: dado essencial ausente ⇒ Análise incompleta. Alerta grave (PL negativo, ' +
         'prejuízo com FCO negativo, dívida líquida/PL > 3x, iliquidez extrema) impede Favorável. ' +
@@ -591,11 +694,12 @@ export function montarPainelFundo(params: {
   else if (graves >= 1 || atencao.length >= 2) classificacao = 'Cautela';
   else if (positivos >= 3 && atencao.length === 0) classificacao = 'Favorável';
   else classificacao = 'Neutra';
+  const compFundo = comparativo(ativo, pares, false);
   return {
     setor: segmento,
     financeiro: false,
     blocos: [bloco, blocoMercado(mercado)],
-    comparativo: comparativo(ativo, pares, false),
+    comparativo: compFundo,
     comparativoRotulo: ativo.classe === 'FII' && segmento
       ? `Comparativo com pares do segmento ${segmento} (informe CVM)`
       : `Comparativo com os demais ${ativo.classe}s da biblioteca`,
@@ -604,6 +708,8 @@ export function montarPainelFundo(params: {
       favoraveis,
       atencao,
       faltando,
+      graves,
+      otimoCompra: otimoFundo(classificacao, faltando, graves, m.pvp, m.dy, compFundo),
       regras:
         'Regras: dado essencial ausente ⇒ Análise incompleta; iliquidez extrema impede Favorável. ' +
         'Favorável exige desconto patrimonial, DY consistente, liquidez e drawdown contido. ' +

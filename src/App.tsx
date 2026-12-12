@@ -67,6 +67,11 @@ import {
   type PainelFundamentalista
 } from './services/painelFundamentalista';
 import {
+  listarOtimosCompra,
+  detectarMudancaOtimoCompra,
+  type AtivoOtimoCompra
+} from './services/otimoCompra';
+import {
   ESTADO_INICIAL_MODAL_BASES,
   iniciarProcessamentoBases,
   concluirProcessamentoBases,
@@ -224,6 +229,13 @@ export default function App() {
   // --- BIBLIOTECA STATE ---
   const [buscaBiblioteca, setBuscaBiblioteca] = useState<string>('');
   const [filtroClasseBiblioteca, setFiltroClasseBiblioteca] = useState<string>('TODOS');
+  // Selo “Ótimo para compra pelos critérios”: filtro + aviso de entradas.
+  const [filtroOtimoCompra, setFiltroOtimoCompra] = useState<boolean>(false);
+  const [avisoOtimoCompra, setAvisoOtimoCompra] = useState<{
+    entradas: string[];
+    saidas: string[];
+    origem: string;
+  } | null>(null);
   // Catálogo completo tem mais de mil ativos: renderiza em lotes de 100.
   const [limiteBiblioteca, setLimiteBiblioteca] = useState<number>(100);
   const [atualizandoCotacoes, setAtualizandoCotacoes] = useState<boolean>(false);
@@ -636,6 +648,57 @@ export default function App() {
   };
 
   // Confirmação antes de excluir ativo da biblioteca
+  // Selo “Ótimo para compra pelos critérios”: após atualizar cotações ou
+  // confirmar fundamentos, compara o conjunto atual com o persistido da
+  // última atualização e avisa quem ENTRou. A primeira medição só registra
+  // a base (sem aviso). O conjunto novo é persistido na hora, então o
+  // mesmo aviso não se repete a cada abertura. Quem saiu é mencionado de
+  // forma discreta no aviso.
+  const registrarOtimoCompraEAvisar = (
+    bibliotecaAtual: AtivoFundamentalista[],
+    fichas: Record<string, any>,
+    mercado: Record<string, AgregadoMercado>,
+    origem: string
+  ) => {
+    try {
+      const atuais = listarOtimosCompra({ biblioteca: bibliotecaAtual, fichas, mercado })
+        .map((o) => o.ticker);
+      let anteriores: string[] | null = null;
+      try {
+        const bruto = localStorage.getItem('b3_otimo_compra_anterior');
+        if (bruto) anteriores = JSON.parse(bruto).tickers ?? null;
+      } catch { anteriores = null; }
+      const mudanca = detectarMudancaOtimoCompra(anteriores, atuais);
+      try {
+        localStorage.setItem(
+          'b3_otimo_compra_anterior',
+          JSON.stringify({ tickers: atuais, atualizadoEm: new Date().toISOString(), origem })
+        );
+      } catch { /* quota: aviso desta vez ainda vale */ }
+      if (!mudanca.primeiraVez && mudanca.entradas.length > 0) {
+        setAvisoOtimoCompra({ entradas: mudanca.entradas, saidas: mudanca.saidas, origem });
+        addToast(
+          `Ótimo para compra pelos critérios: ${mudanca.entradas.join(', ')} ` +
+            `${mudanca.entradas.length === 1 ? 'entrou' : 'entraram'} na condição após ${origem}.`,
+          'sucesso'
+        );
+      }
+    } catch { /* selo é complementar; nunca quebra a atualização */ }
+  };
+
+  const abrirAnaliseAtivo = (ativo: AtivoFundamentalista) => {
+    if (ativo.classe === 'AÇÃO') {
+      carregarAtivoNoValuation(ativo);
+      setAbaAtiva('valuation');
+    } else if (ativo.classe === 'FII') {
+      setFiiSelecionado(ativo.ticker);
+      setAbaAtiva('fiis');
+    } else {
+      setFiagroSelecionado(ativo.ticker);
+      setAbaAtiva('fiagros');
+    }
+  };
+
   // Cotação automática: busca o fechamento do último pregão na B3 via
   // /api/cotacoes e aplica de uma vez. Falha não grava nada.
   const handleAtualizarCotacoes = async () => {
@@ -671,6 +734,9 @@ export default function App() {
         throw new Error(gravacao.error || 'Falha ao gravar as cotações atualizadas.');
       }
       setBiblioteca(resultado.biblioteca);
+      registrarOtimoCompraEAvisar(
+        resultado.biblioteca, fichas, mercadoAgregados, 'atualizar as cotações'
+      );
       addToast(
         `Cotações do pregão de ${formatarDataBr(resultado.pregao)} aplicadas: ` +
           `${resultado.atualizados} ativos atualizados` +
@@ -1366,6 +1432,12 @@ export default function App() {
 
     const estadoAtualizado = ServicePersistence.carregarEstado();
     setBiblioteca(estadoAtualizado.biblioteca);
+    registrarOtimoCompraEAvisar(
+      estadoAtualizado.biblioteca,
+      estadoAtualizado.fichasFinanceiras || {},
+      mercadoAgregados,
+      'confirmar os fundamentos'
+    );
 
     // Só agora, com a gravação efetiva, o cabeçalho pode afirmar as
     // competências dos fundamentos automáticos.
@@ -1838,19 +1910,46 @@ export default function App() {
   }, [carteira, biblioteca]);
 
 
+  // Ativos com o selo “Ótimo para compra pelos critérios” (memoizado:
+  // pré-filtro descarta quem não tem dado essencial antes do painel).
+  const otimosCompra: AtivoOtimoCompra[] = React.useMemo(() => {
+    try {
+      const fichas = ServicePersistence.carregarEstado().fichasFinanceiras || {};
+      return listarOtimosCompra({ biblioteca, fichas, mercado: mercadoAgregados });
+    } catch {
+      return [];
+    }
+    // ultimaFundamentos entra como sinal de que as fichas mudaram.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [biblioteca, mercadoAgregados, ultimaFundamentos]);
+  const otimoPorTicker = React.useMemo(
+    () => new Map(otimosCompra.map((o) => [o.ticker, o])),
+    [otimosCompra]
+  );
+
   // Biblioteca filtrada e com contador exato (Correção #1)
   const bibliotecaFiltrada = React.useMemo(() => {
     const termo = buscaBiblioteca.trim().toLowerCase();
-    return biblioteca.filter((ativo) => {
+    const filtrada = biblioteca.filter((ativo) => {
       const matchBusca =
         !termo ||
         ativo.ticker.toLowerCase().includes(termo) ||
         ativo.nome.toLowerCase().includes(termo);
       const matchClasse =
         filtroClasseBiblioteca === 'TODOS' || ativo.classe === filtroClasseBiblioteca;
-      return matchBusca && matchClasse;
+      const matchOtimo = !filtroOtimoCompra || otimoPorTicker.has(ativo.ticker);
+      return matchBusca && matchClasse && matchOtimo;
     });
-  }, [biblioteca, buscaBiblioteca, filtroClasseBiblioteca]);
+    if (filtroOtimoCompra) {
+      // Maior margem primeiro (menor margem entre modelos / desconto).
+      filtrada.sort(
+        (a, b) =>
+          (otimoPorTicker.get(b.ticker)?.margemOrdenacao ?? 0) -
+          (otimoPorTicker.get(a.ticker)?.margemOrdenacao ?? 0)
+      );
+    }
+    return filtrada;
+  }, [biblioteca, buscaBiblioteca, filtroClasseBiblioteca, filtroOtimoCompra, otimoPorTicker]);
 
   // Veredito do valuation — síntese apenas dos dados já calculados (CC03.4).
   // Não é recomendação de compra: resume em uma linha o que os modelos
@@ -2022,7 +2121,10 @@ export default function App() {
         margens: {
           graham: valResult.classificacaoMargemGraham,
           bazin: valResult.classificacaoMargemBazin,
-          dcf: valResult.dcf?.classificacaoMargem ?? 'inaplicavel'
+          dcf: valResult.dcf?.classificacaoMargem ?? 'inaplicavel',
+          grahamPct: valResult.margemSegurancaGraham,
+          bazinPct: valResult.margemSegurancaBazin,
+          dcfPct: valResult.dcf?.margemSeguranca ?? null
         }
       })
     : null;
@@ -2054,6 +2156,19 @@ export default function App() {
           <p className="text-[11px] opacity-80 mt-1">
             Dados: {competencia}. Diagnóstico dos critérios do sistema — não é recomendação de compra/venda.
           </p>
+          {painel.situacao.otimoCompra.elegivel && (
+            <div className="mt-3 rounded-xl border border-emerald-400/70 bg-emerald-500/15 p-3">
+              <span className="inline-block rounded-full bg-emerald-500 px-3 py-1 text-xs font-extrabold uppercase tracking-wide text-emerald-950">
+                ★ Ótimo para compra pelos critérios
+              </span>
+              <p className="text-xs mt-2">
+                {painel.situacao.otimoCompra.motivos.join(' ')}
+              </p>
+              <p className="text-[10px] opacity-70 mt-1 leading-relaxed">
+                {painel.situacao.otimoCompra.criterio}
+              </p>
+            </div>
+          )}
           {painel.situacao.favoraveis.length > 0 && (
             <p className="text-xs mt-2"><strong>A favor:</strong> {painel.situacao.favoraveis.join(' ')}</p>
           )}
@@ -3430,6 +3545,49 @@ export default function App() {
         {/* ============================================================== */}
         {abaAtiva === 'biblioteca' && (
           <section className="space-y-6">
+            {avisoOtimoCompra && (
+              <div className="rounded-2xl border border-emerald-500/60 bg-emerald-950/40 p-4 text-emerald-100">
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <p className="text-sm font-bold">
+                    ★ Ótimo para compra pelos critérios —{' '}
+                    {avisoOtimoCompra.entradas.length === 1 ? 'entrou' : 'entraram'} após{' '}
+                    {avisoOtimoCompra.origem}:
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => setAvisoOtimoCompra(null)}
+                    className="text-emerald-300 hover:text-white text-sm font-bold cursor-pointer"
+                    aria-label="Fechar aviso"
+                  >
+                    ✕
+                  </button>
+                </div>
+                <div className="flex flex-wrap gap-2 mt-2">
+                  {avisoOtimoCompra.entradas.map((ticker) => {
+                    const ativo = biblioteca.find((a) => a.ticker === ticker);
+                    return (
+                      <button
+                        key={ticker}
+                        type="button"
+                        disabled={!ativo}
+                        onClick={() => ativo && abrirAnaliseAtivo(ativo)}
+                        className="rounded-full bg-emerald-500 px-3 py-1 text-xs font-extrabold text-emerald-950 hover:bg-emerald-400 cursor-pointer disabled:opacity-50"
+                      >
+                        {ticker}
+                      </button>
+                    );
+                  })}
+                </div>
+                {avisoOtimoCompra.saidas.length > 0 && (
+                  <p className="text-[11px] text-emerald-200/70 mt-2">
+                    Saíram da condição: {avisoOtimoCompra.saidas.join(', ')}.
+                  </p>
+                )}
+                <p className="text-[10px] text-emerald-200/60 mt-1">
+                  Diagnóstico dos critérios do sistema — não é recomendação de compra/venda.
+                </p>
+              </div>
+            )}
             <div className="card-bg p-4 rounded-2xl flex flex-col md:flex-row justify-between items-center gap-4 border border-slate-800">
               <div className="flex flex-col sm:flex-row items-center gap-3 w-full md:w-auto">
                 <input
@@ -3449,6 +3607,19 @@ export default function App() {
                   <option value="FII">FIIs</option>
                   <option value="FIAGRO">FIAGROs</option>
                 </select>
+                <button
+                  type="button"
+                  onClick={() => { setFiltroOtimoCompra((v) => !v); setLimiteBiblioteca(100); }}
+                  aria-pressed={filtroOtimoCompra}
+                  className={`text-xs font-bold px-3.5 py-2 rounded-xl transition cursor-pointer border ${
+                    filtroOtimoCompra
+                      ? 'bg-emerald-500 text-emerald-950 border-emerald-400'
+                      : 'bg-slate-800 hover:bg-slate-700 text-emerald-300 border-emerald-700/60'
+                  }`}
+                  title="Mostra só os ativos com o selo Ótimo para compra pelos critérios (Favorável, margem positiva nos modelos aplicáveis, sem alerta grave, análise completa), maior margem primeiro."
+                >
+                  ★ Ótimo para compra ({otimosCompra.length})
+                </button>
               </div>
 
               <span className="text-[11px] text-slate-500">
@@ -3543,6 +3714,10 @@ export default function App() {
                               Sua biblioteca está vazia. Importe as bases da B3/CVM com o botão
                               “Importar Bases B3 / CVM” acima, ou cadastre um ativo com “Novo Ativo”.
                             </span>
+                          ) : filtroOtimoCompra ? (
+                            otimosCompra.length === 0
+                              ? 'Nenhum ativo atinge os critérios de “Ótimo para compra” agora. Se os fundamentos ainda não foram atualizados, use “Atualizar fundamentos” e confirme a prévia para avaliar.'
+                              : 'Nenhum ativo com o selo corresponde à busca/classe selecionada.'
                           ) : (
                             'Nenhum ativo encontrado com os filtros aplicados.'
                           )}
@@ -3556,6 +3731,14 @@ export default function App() {
                           <tr key={ativo.ticker} className="hover:bg-slate-800/60 transition">
                             <td className="p-3.5 font-bold text-white tracking-wide">
                               {ativo.ticker}
+                              {otimoPorTicker.has(ativo.ticker) && (
+                                <span
+                                  className="block mt-1 w-fit rounded-full bg-emerald-500 px-2 py-0.5 text-[9px] font-extrabold uppercase text-emerald-950"
+                                  title={`Ótimo para compra pelos critérios — ${otimoPorTicker.get(ativo.ticker)!.motivos.join(' ')}`}
+                                >
+                                  ★ Ótimo p/ compra
+                                </span>
+                              )}
                             </td>
                             <td className="p-3.5 text-slate-300 font-medium">{ativo.nome}</td>
                             <td className="p-3.5">
@@ -3623,10 +3806,7 @@ export default function App() {
                             <td className="p-3.5 text-right space-x-2">
                               <button
                                 type="button"
-                                onClick={() => {
-                                  carregarAtivoNoValuation(ativo);
-                                  setAbaAtiva('valuation');
-                                }}
+                                onClick={() => abrirAnaliseAtivo(ativo)}
                                 className="text-blue-400 hover:text-blue-300 font-semibold cursor-pointer underline"
                               >
                                 Analisar

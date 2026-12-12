@@ -427,10 +427,13 @@ export class AcumuladorCvmFiagroIncremental {
     for (const reg of Object.values(this.registrosConsolidados)) {
       const dy = reg.dividendYieldMes.valorNormalizado;
       const vp = reg.valorPatrimonialCotas.valorNormalizado;
-      const valor =
+      const valorBruto =
         dy !== null && dy !== undefined && vp !== null && vp !== undefined && vp > 0
           ? (dy / 100) * vp * 12
           : null;
+      // DY do mês ≤ 0 não é distribuição: DPA negativo gravado era
+      // rejeitado na leitura e corrompia o estado inteiro (ver FII).
+      const valor = valorBruto !== null && valorBruto > 0 ? valorBruto : null;
       reg.distribuicaoAnualizadaPorCota = {
         campo: 'distribuicaoAnualizadaPorCota',
         valorOriginal: valor,
@@ -447,7 +450,9 @@ export class AcumuladorCvmFiagroIncremental {
         registroValidacao:
           valor !== null
             ? `VALIDADO_DISTRIBUICAO_FIAGRO: ${valor.toFixed(4)} R$/cota anualizado.`
-            : 'VALIDADO_AUSENTE_NULL: sem DY mensal/VP no informe FIAGRO.'
+            : valorBruto !== null
+              ? 'VALIDADO_AUSENTE_NULL: DY mensal não positivo no informe FIAGRO; sem distribuição derivável.'
+              : 'VALIDADO_AUSENTE_NULL: sem DY mensal/VP no informe FIAGRO.'
       };
     }
 

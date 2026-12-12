@@ -535,11 +535,17 @@ export class AcumuladorCvmFiiIncremental {
         }
       }
       consolidado.mesesDistribuicao = usados;
+      // DY mensal pode vir negativo no informe (ex.: XPML11, APXR11 em
+      // 2026): distribuição acumulada ≤ 0 não é provento — é ausência de
+      // distribuição derivável. DPA negativo gravado na biblioteca era
+      // rejeitado na leitura (validateAtivo) e marcava TODO o estado como
+      // corrompido (12/12/2026: biblioteca zerou após confirmar).
+      const distribuicao = usados > 0 && soma > 0 ? soma : null;
       consolidado.distribuicaoAcumuladaPorCota = {
         campo: 'distribuicaoAcumuladaPorCota',
         valorOriginal: usados > 0 ? soma : null,
         unidadeOriginal: 'UNIDADE',
-        valorNormalizado: usados > 0 ? soma : null,
+        valorNormalizado: distribuicao,
         unidadeNormalizada: 'R$/COTA',
         fonte: `CVM Informe Mensal FII (${usados} competência(s) até ${consolidado.dataReferencia})`,
         arquivoOrigem: 'inf_mensal_fii_complemento',
@@ -550,9 +556,11 @@ export class AcumuladorCvmFiiIncremental {
           `Soma de DY mensal × valor patrimonial da cota em ${usados} competência(s) do informe anual` +
           (usados < 12 ? ' (menos de 12 meses no arquivo; DY resultante subestima o de 12 meses).' : '.'),
         registroValidacao:
-          usados > 0
+          distribuicao !== null
             ? `VALIDADO_DISTRIBUICAO_FII: ${soma.toFixed(4)} R$/cota em ${usados} mês(es).`
-            : 'VALIDADO_AUSENTE_NULL: sem DY mensal/VP nas competências do informe.'
+            : usados > 0
+              ? `VALIDADO_AUSENTE_NULL: DY acumulado não positivo (${soma.toFixed(4)} R$/cota em ${usados} mês(es)); sem distribuição derivável no informe.`
+              : 'VALIDADO_AUSENTE_NULL: sem DY mensal/VP nas competências do informe.'
       };
     }
 

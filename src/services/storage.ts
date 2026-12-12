@@ -304,6 +304,25 @@ export function safeRemoveItem(key: string): boolean {
   return true;
 }
 
+/**
+ * Recuperação de incompatibilidade conhecida (12/12/2026): o pacote de
+ * cobertura gravou DPA negativo em FIIs com DY mensal negativo no informe
+ * (ex.: XPML11, APXR11). validateAtivo rejeita DPA negativo e um único
+ * ativo inválido marcava o estado inteiro como CORRUPTED, zerando a
+ * biblioteca na tela. Isso não é corrupção dos dados do usuário: é campo
+ * derivado inválido, saneável para ausência (null) sem tocar em nenhum
+ * outro dado. Qualquer outra invalidade continua sendo corrupção.
+ * Retorna o registro saneado, ou null se não for esse caso.
+ */
+export function sanearAtivoRecuperavel(raw: unknown): Record<string, unknown> | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const r = raw as Record<string, unknown>;
+  if (typeof r.dpa === 'number' && Number.isFinite(r.dpa) && r.dpa < 0) {
+    return { ...r, dpa: null };
+  }
+  return null;
+}
+
 let currentIntegrityStatus: IntegrityStatus = 'HEALTHY';
 let currentBlockReason: string | undefined = undefined;
 
@@ -384,7 +403,11 @@ export const ServicePersistence = {
         } else {
           for (let i = 0; i < arr.length; i++) {
             const item = arr[i];
-            const res = validateAtivo(item);
+            let res = validateAtivo(item);
+            if (!res.valido) {
+              const saneado = sanearAtivoRecuperavel(item);
+              if (saneado) res = validateAtivo(saneado);
+            }
             if (!res.valido || !res.ativo) {
               erros.push(`Ativo ${i + 1} inválido na biblioteca legada: ${res.motivo || 'dados corrompidos'}`);
             } else if (tickersVistos.has(res.ativo.ticker)) {
@@ -470,9 +493,23 @@ export const ServicePersistence = {
 
         // Validação integral de todos os ativos
         let inconsistencia = false;
+        let precisaSalvarSaneamento = false;
         const mapBib = new Map<string, AtivoFundamentalista>();
         for (const item of unified.biblioteca) {
-          const res = validateAtivo(item);
+          let res = validateAtivo(item);
+          if (!res.valido) {
+            // Incompatibilidade conhecida e saneável (DPA negativo
+            // gravado pelo pacote de cobertura) migra para ausência em
+            // vez de bloquear o estado inteiro como corrupção.
+            const saneado = sanearAtivoRecuperavel(item);
+            if (saneado) {
+              const resSaneado = validateAtivo(saneado);
+              if (resSaneado.valido) {
+                res = resSaneado;
+                precisaSalvarSaneamento = true;
+              }
+            }
+          }
           if (res.valido && res.ativo && !mapBib.has(res.ativo.ticker)) {
             mapBib.set(res.ativo.ticker, res.ativo);
           } else {
@@ -610,7 +647,7 @@ export const ServicePersistence = {
         currentIntegrityStatus = sessionIsMemoryOnly ? 'MEMORY_ONLY' : 'HEALTHY';
         currentBlockReason = undefined;
 
-        if (precisaSalvarIds || adicionadosCatalogo !== 0) {
+        if (precisaSalvarIds || adicionadosCatalogo !== 0 || precisaSalvarSaneamento) {
           this.salvarEstado({ biblioteca, carteira, fichasFinanceiras, historicoFichas, lotesImportacao, vinculosManuais, catalogoB3 });
         }
 
@@ -1715,6 +1752,24 @@ export const ServicePersistence = {
       historicoFichas,
       lotesImportacao
     };
+
+    // Trava de integridade pré-gravação (12/12/2026): a confirmação
+    // gravou ativos que a própria leitura rejeita (DPA negativo de FII)
+    // e reportou sucesso com a biblioteca zerada/corrompida. Nenhum lote
+    // grava estado que carregarEstado julgaria corrompido: valida a
+    // biblioteca inteira antes, com o mesmo validateAtivo da leitura.
+    const tickersValidados = new Set<string>();
+    for (const ativo of novoEstado.biblioteca) {
+      const resVal = validateAtivo(ativo);
+      if (!resVal.valido || !resVal.ativo || tickersValidados.has(resVal.ativo.ticker)) {
+        return {
+          success: false,
+          rollbackExecutado: false,
+          error: `Importação não gravada: o ativo ${ativo?.ticker ?? '?'} ficaria inválido no armazenamento (${resVal.motivo || 'ticker duplicado'}). Seus dados anteriores estão intactos.`
+        };
+      }
+      tickersValidados.add(resVal.ativo.ticker);
+    }
 
     const resSalvar =
       opcoes?.simularFalhaGravacao || (this as any).__simularFalhaGravacao

@@ -1815,10 +1815,24 @@ export async function processarBasesPublicasParaPrevia(params: {
         ? vpaNormalizado?.valorNormalizado ?? null
         : ativoExistente?.vpa ?? null;
 
-    const novoDpa =
+    const dpaBruto =
       bundle.dfp || bundle.fii || bundle.fiagro
         ? dpaNormalizado?.valorNormalizado ?? null
         : ativoExistente?.dpa ?? null;
+    // DPA é provento por ação/cota: nunca negativo nem não-finito. Um DPA
+    // negativo gravado (DY mensal negativo de FII, 12/12/2026) era
+    // rejeitado por validateAtivo na leitura e derrubava a biblioteca
+    // inteira como "corrompida". Aqui vira ausência explicada.
+    const novoDpa =
+      dpaBruto !== null && Number.isFinite(dpaBruto) && dpaBruto >= 0 ? dpaBruto : null;
+    if (dpaBruto !== null && novoDpa === null) {
+      if (!camposAusentesPreservadosNull.includes('dpa')) {
+        camposAusentesPreservadosNull.push('dpa');
+      }
+      ressalvas.push(
+        'DPA não derivado: distribuição/proventos não positivos na fonte oficial; preservado ausente.'
+      );
+    }
 
     const ativoProposto: AtivoFundamentalista = {
       ticker: tick,

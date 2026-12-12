@@ -27,7 +27,8 @@
     "test:otimo-compra": "bun run tests/test_otimo_compra.ts",
     "test:gate-rejeicao": "bun run tests/test_gate_rejeicao.ts",
     "test:confirmar-quota": "bun run tests/test_confirmar_quota.ts",
-    "test:cobertura-fundamentos": "bun run tests/test_cobertura_fundamentos.ts"
+    "test:cobertura-fundamentos": "bun run tests/test_cobertura_fundamentos.ts",
+    "test:recuperacao-dpa": "bun run tests/test_recuperacao_dpa_negativo.ts"
   },
   "dependencies": {
     "@tailwindcss/vite": "^4.3.3",

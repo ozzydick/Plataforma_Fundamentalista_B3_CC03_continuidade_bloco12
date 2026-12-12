@@ -255,16 +255,11 @@ export function extrairFluxoCaixaDfp(
   // --- CAPEX: subconta de 6.02 de aquisição de imobilizado, casamento único ---
   const norm = (s: string) =>
     (s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-  const frasesAquisicaoImobilizado = [
-    'aquisicao de imobilizado',
-    'aquisicoes de imobilizado',
-    'aquisicao de ativo imobilizado',
-    'aquisicao de bens do ativo imobilizado',
-    'aquisicao de imobilizado e intangivel',
-    'adicao ao imobilizado',
-    'adicoes ao imobilizado',
-    'compra de imobilizado'
-  ];
+  // Descrições reais variam: "Aquisições de ativos imobilizados e
+  // intangíveis" (Petrobras), "Compra de ativo imobilizado" (BB),
+  // "Adições ao Imobilizado" (Vale). O casamento é verbo de aquisição +
+  // imobilizado, sem as palavras que indicam outra natureza.
+  const verbosAquisicao = ['aquisic', 'compra', 'adic', 'investimento em imobilizado', 'investimentos em imobilizado'];
   const palavrasExcluidas = [
     'alienacao',
     'venda',
@@ -275,7 +270,11 @@ export function extrairFluxoCaixaDfp(
     'juros',
     'emprestimo',
     'financiamento',
-    'aplicacao financeira'
+    'aplicacao financeira',
+    'participacao',
+    'subsidiaria',
+    'coligada',
+    'investimentos em coligadas'
   ];
   const candidatosCapex: LinhaContaDfpCvm[] = [];
   for (const c of contasBase) {
@@ -287,7 +286,14 @@ export function extrairFluxoCaixaDfp(
     if (c.vlContaOriginal === null) continue;
     const desc = norm(c.dsConta);
     if (palavrasExcluidas.some((ex) => desc.includes(ex))) continue;
-    if (frasesAquisicaoImobilizado.some((f) => desc.includes(f))) {
+    const descSecaImobilizado = [
+      'imobilizado',
+      'ativo imobilizado',
+      'no imobilizado',
+      'imobilizado e intangivel',
+      'ativo imobilizado e intangivel'
+    ].includes(desc);
+    if (desc.includes('imobilizad') && (verbosAquisicao.some((v) => desc.includes(v)) || descSecaImobilizado)) {
       candidatosCapex.push(c);
     }
   }
@@ -297,11 +303,22 @@ export function extrairFluxoCaixaDfp(
   if (candidatosCapex.length === 1) {
     contaCapex = candidatosCapex[0];
     capex = converter('capex', contaCapex);
+    // Algumas companhias apresentam a saída como valor positivo na DFC;
+    // CAPEX é saída de caixa, então o sinal é normalizado para negativo
+    // (com registro), para o FCL = FCO + CAPEX não somar investimento.
+    const sinalInvertido =
+      capex.valorNormalizado !== null && capex.valorNormalizado > 0;
+    if (sinalInvertido) {
+      capex = { ...capex, valorNormalizado: -(capex.valorNormalizado as number) };
+    }
     capex = {
       ...capex,
       metodologia:
         'CAPEX extraído da subconta de investimento da DFC (aquisição de imobilizado). ' +
-        'Na DFC, saídas de caixa de investimento são negativas; o FCL soma FCO + CAPEX.'
+        'Na DFC, saídas de caixa de investimento são negativas; o FCL soma FCO + CAPEX.' +
+        (sinalInvertido
+          ? ' A companhia apresentou a saída como valor positivo; o sinal foi normalizado para negativo.'
+          : '')
     };
   } else if (candidatosCapex.length === 0) {
     capex = criarValorAuditavelAusente(
@@ -446,20 +463,38 @@ function extrairIndicadoresCompanhiaDfp(
     }
   ]);
 
-  const contaLucroLiquido = localizarContaValidada(contasBase, [
-    {
-      contextoGrupo: 'DRE',
-      codigosExatos: ['3.11.01', '3.11', '3.09', '3.13'],
-      palavrasChaveDescricao: [
-        'atribuido aos socios da empresa controladora',
-        'lucro/prejuizo consolidado do periodo',
-        'lucro ou prejuizo liquido consolidado',
-        'lucro/prejuizo do periodo',
-        'lucro liquido do periodo'
-      ],
-      exigeValorPorAcao: false
-    }
-  ]);
+  // Preferir o lucro atribuído aos controladores (3.11.01): é a base do
+  // LPA/ROE do acionista. A conta total (3.11) inclui não controladores
+  // e entra quando a atribuída não existe ou é zero-placeholder (109
+  // companhias no arquivo real trazem 3.11.01 = 0 com lucro na 3.11).
+  const localizarLucro = (contas: LinhaContaDfpCvm[]) => {
+    const atribuido = localizarContaValidada(contas, [
+      {
+        contextoGrupo: 'DRE',
+        codigosExatos: ['3.11.01'],
+        palavrasChaveDescricao: ['atribuido'],
+        exigeValorPorAcao: false
+      }
+    ]);
+    if (atribuido && atribuido.vlContaOriginal !== 0) return atribuido;
+    const total = localizarContaValidada(contas, [
+      {
+        contextoGrupo: 'DRE',
+        codigosExatos: ['3.11', '3.09', '3.13'],
+        palavrasChaveDescricao: [
+          'lucro/prejuizo consolidado do periodo',
+          'lucro ou prejuizo liquido consolidado',
+          'lucro ou prejuizo liquido do periodo',
+          'lucro/prejuizo liquido do periodo',
+          'lucro/prejuizo do periodo',
+          'lucro liquido do periodo'
+        ],
+        exigeValorPorAcao: false
+      }
+    ]);
+    return total ?? atribuido;
+  };
+  const contaLucroLiquido = localizarLucro(contasBase);
 
   const contaAtivoTotal = localizarContaValidada(contasBase, [
     {
@@ -480,8 +515,33 @@ function extrairIndicadoresCompanhiaDfp(
   const contaCaixa = localizarContaValidada(contasBase, [
     {
       contextoGrupo: 'BPA',
-      codigosExatos: ['1.01.01'],
+      codigosExatos: ['1.01.01', '1.01'],
       palavrasChaveDescricao: ['caixa e equivalentes de caixa', 'disponibilidades']
+    },
+    {
+      // Layout bancário: 1.01 é "Caixa e Equivalentes de Caixa" e
+      // 1.01.01 é só "Caixa" (BB). Sem a conta 1.01 casada acima, a
+      // subconta de caixa entra; nunca o ativo circulante industrial.
+      contextoGrupo: 'BPA',
+      codigosExatos: ['1.01.01'],
+      palavrasChaveDescricao: ['caixa']
+    }
+  ]);
+
+  // PL atribuído aos controladores: conta direta (bancos, 2.07.01) ou
+  // PL total menos participação de não controladores (2.03.09).
+  const contaPlAtribuidoDireta = localizarContaValidada(contasBase, [
+    {
+      contextoGrupo: 'BPP',
+      codigosExatos: ['2.07.01', '2.08.01'],
+      palavrasChaveDescricao: ['atribuido ao controlador', 'atribuido aos controladores']
+    }
+  ]);
+  const contaNaoControladores = localizarContaValidada(contasBase, [
+    {
+      contextoGrupo: 'BPP',
+      codigosExatos: ['2.03.09', '2.07.02', '2.08.02'],
+      palavrasChaveDescricao: ['nao controladores']
     }
   ]);
 
@@ -506,6 +566,39 @@ function extrairIndicadoresCompanhiaDfp(
   const lucroLiquido = converterConta('lucroLiquido', contaLucroLiquido);
   const ativoTotal = converterConta('ativoTotal', contaAtivoTotal);
   const patrimonioLiquido = converterConta('patrimonioLiquido', contaPatrimonioLiquido);
+  let patrimonioLiquidoAtribuido: ValorNormalizadoAuditavel<number | null>;
+  if (contaPlAtribuidoDireta) {
+    patrimonioLiquidoAtribuido = converterConta(
+      'patrimonioLiquidoAtribuido',
+      contaPlAtribuidoDireta
+    );
+  } else if (
+    patrimonioLiquido.valorNormalizado !== null &&
+    contaNaoControladores
+  ) {
+    const nci = converterConta('naoControladores', contaNaoControladores).valorNormalizado ?? 0;
+    patrimonioLiquidoAtribuido = {
+      ...patrimonioLiquido,
+      campo: 'patrimonioLiquidoAtribuido',
+      valorOriginal: `${patrimonioLiquido.valorNormalizado} - ${nci}`,
+      valorNormalizado: patrimonioLiquido.valorNormalizado - nci,
+      fonte: `${fonteLabel} [PL total − ${contaNaoControladores.cdConta} ${contaNaoControladores.dsConta}]`,
+      metodologia:
+        'Patrimônio líquido atribuído aos controladores = PL consolidado menos a participação dos acionistas não controladores. É a base do VPA.',
+      registroValidacao: `VALIDADO_PL_ATRIBUIDO: ${patrimonioLiquido.valorNormalizado} - ${nci} = ${patrimonioLiquido.valorNormalizado - nci} R$.`
+    };
+  } else {
+    // Sem não controladores identificados (ex.: demonstração individual),
+    // o PL total é o atribuído.
+    patrimonioLiquidoAtribuido = {
+      ...patrimonioLiquido,
+      campo: 'patrimonioLiquidoAtribuido',
+      metodologia:
+        patrimonioLiquido.valorNormalizado !== null
+          ? 'Sem participação de não controladores identificada no BPP; PL total usado como atribuído aos controladores (base do VPA).'
+          : patrimonioLiquido.metodologia
+    };
+  }
   const caixaEquivalentes = converterConta('caixaEquivalentes', contaCaixa);
 
   let dividaBruta: ValorNormalizadoAuditavel<number | null>;
@@ -567,32 +660,49 @@ function extrairIndicadoresCompanhiaDfp(
     );
   }
 
-  const contaLpaOn = localizarContaValidada(contasBase, [
-    {
-      contextoGrupo: 'DRE',
-      codigosExatos: ['3.99.01.01'],
-      palavrasChaveDescricao: ['on', 'ordinaria', 'lucro basico por acao'],
-      exigeValorPorAcao: true
-    }
-  ]);
-
-  const contaLpaPn = localizarContaValidada(contasBase, [
-    {
-      contextoGrupo: 'DRE',
-      codigosExatos: ['3.99.01.02'],
-      palavrasChaveDescricao: ['pn', 'preferencia', 'lucro basico por acao'],
-      exigeValorPorAcao: true
-    }
-  ]);
-
-  const contaLpaGeral = localizarContaValidada(contasBase, [
-    {
-      contextoGrupo: 'DRE',
-      codigosExatos: ['3.99.01', '3.99'],
-      palavrasChaveDescricao: ['lucro por acao', 'lucro basico por acao'],
-      exigeValorPorAcao: true
-    }
-  ]);
+  // LPA básico por classe: o sufixo da conta NÃO é fixo — na Vale,
+  // 3.99.01.01 é PNA (0) e 3.99.01.02 é ON (3,24). A classe vem da
+  // descrição da subconta de 3.99.01. Contas-pai 3.99/3.99.01 com valor
+  // zero são placeholders quando há subcontas; no BB, sem subcontas, o
+  // LPA está na conta 3.99 (2,40) e a 3.99.01 é zero.
+  const normDesc = (s: string) =>
+    (s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim();
+  const subcontasLpa = contasBase.filter(
+    (c) =>
+      c.cdConta.trim().startsWith('3.99.01.') &&
+      c.ehValorPorAcao &&
+      c.vlContaOriginal !== null &&
+      (c.grupoDfp || '').toUpperCase().match(/DRE|RESULTADO/)
+  );
+  const ehClasse = (desc: string, classes: string[], termos: string[]) => {
+    const d = normDesc(desc);
+    return (
+      classes.some(
+        (cl) =>
+          d === cl ||
+          d.startsWith(`${cl} `) ||
+          d.startsWith(`${cl}-`) ||
+          d.startsWith(`${cl} -`) ||
+          d.endsWith(`- ${cl}`) ||
+          d.endsWith(` ${cl}`)
+      ) ||
+      termos.some((t) => d.includes(t))
+    );
+  };
+  const contaLpaOn =
+    subcontasLpa.find((c) => ehClasse(c.dsConta, ['on'], ['ordinaria'])) ?? null;
+  const contaLpaPn =
+    subcontasLpa.find((c) => ehClasse(c.dsConta, ['pn', 'pna', 'pnb'], ['preferencial'])) ?? null;
+  const contaLpaGeral =
+    contasBase.find(
+      (c) =>
+        ['3.99.01', '3.99'].includes(c.cdConta.trim()) &&
+        c.ehValorPorAcao &&
+        c.vlContaOriginal !== null &&
+        c.vlContaOriginal !== 0 &&
+        normDesc(c.dsConta).includes('lucro') &&
+        normDesc(c.dsConta).includes('por acao')
+    ) ?? null;
 
   const lpaOnOficialCvm = converterConta('lpaOnOficialCvm', contaLpaOn, true);
   const lpaPnOficialCvm = converterConta('lpaPnOficialCvm', contaLpaPn, true);
@@ -600,6 +710,8 @@ function extrairIndicadoresCompanhiaDfp(
     ? converterConta('lpaOficialCvm', contaLpaGeral, true)
     : contaLpaOn && !contaLpaPn
     ? lpaOnOficialCvm
+    : contaLpaPn && !contaLpaOn
+    ? lpaPnOficialCvm
     : criarValorAuditavelAusente(
         'lpaOficialCvm',
         'R$/ACAO',
@@ -624,14 +736,64 @@ function extrairIndicadoresCompanhiaDfp(
   ]);
   const vpaOficialCvm = converterConta('vpaOficialCvm', contaVpaOficial, true);
 
-  const contaProventosDfc = localizarContaValidada(contasBase, [
-    {
-      contextoGrupo: 'DFC',
-      prefixosCodigo: ['6.03', '6.01', '6.02'],
-      palavrasChaveDescricao: ['dividendos', 'juros sobre o capital proprio', 'proventos pagos']
-    }
-  ]);
-  const proventosDfc = converterConta('proventosDfc', contaProventosDfc, false);
+  // Proventos PAGOS aos acionistas no exercício: só linhas de
+  // financiamento (6.03.xx) de dividendos/JCP/proventos pagos, excluindo
+  // não controladores e recebidos (6.02). Linhas separadas de dividendos
+  // e de JCP são somadas — são o mesmo fluxo para o acionista. O valor
+  // sai como total pago (positivo); o DPA deriva dividindo pelas ações
+  // em circulação na reconciliação.
+  const linhasProventos = contasBase.filter((c) => {
+    const grpUpper = (c.grupoDfp || '').toUpperCase();
+    if (!(grpUpper.includes('DFC') || grpUpper.includes('FLUXO DE CAIXA'))) return false;
+    if (!c.cdConta.trim().startsWith('6.03.')) return false;
+    if (c.vlContaOriginal === null) return false;
+    const desc = normDesc(c.dsConta);
+    if (desc.includes('nao controlador') || desc.includes('recebid')) return false;
+    const ehProvento =
+      desc.includes('dividendo') ||
+      desc.includes('juros sobre o capital') ||
+      desc.includes('juros sobre capital') ||
+      desc.includes('provento');
+    // "Pagamento de dividendos", "Distribuição de dividendos" e a linha
+    // seca "Dividendos" em 6.03 são o mesmo fluxo pago ao acionista.
+    const ehPago =
+      desc.includes('pag') ||
+      desc.includes('distribu') ||
+      desc === 'dividendos' ||
+      desc === 'juros sobre o capital proprio' ||
+      desc === 'juros sobre capital proprio';
+    return ehProvento && ehPago;
+  });
+  let proventosDfc: ValorNormalizadoAuditavel<number | null>;
+  if (linhasProventos.length > 0) {
+    const total = linhasProventos.reduce(
+      (soma, c) => soma + Math.abs(converterConta('proventosDfc', c, false).valorNormalizado ?? 0),
+      0
+    );
+    proventosDfc = {
+      campo: 'proventosDfc',
+      valorOriginal: linhasProventos.map((c) => c.vlContaOriginal).join(' + '),
+      unidadeOriginal: linhasProventos[0].escalaMoeda,
+      valorNormalizado: total,
+      unidadeNormalizada: 'R$',
+      fonte: `${fonteLabel} [${linhasProventos.map((c) => `${c.cdConta} - ${c.dsConta}`).join('; ')}]`,
+      arquivoOrigem: linhasProventos[0].arquivoOrigem || fonteLabel,
+      dataReferencia: dtRefer,
+      dataEntrega: null,
+      dataProcessamento: new Date().toISOString(),
+      metodologia:
+        'Dividendos/JCP pagos aos acionistas no exercício, somados das linhas de financiamento da DFC (6.03), excluídos não controladores e recebidos. Base do DPA (total pago / ações em circulação).',
+      registroValidacao: `VALIDADO_PROVENTOS_DFC: ${total} R$ em ${linhasProventos.length} linha(s) da DFC.`
+    };
+  } else {
+    proventosDfc = criarValorAuditavelAusente(
+      'proventosDfc',
+      'R$',
+      fonteLabel,
+      dtRefer,
+      'Nenhuma linha de dividendos/JCP pagos a acionistas (6.03) na DFC da DFP; DPA preservado null.'
+    );
+  }
 
   const contaAtivoCirculante = localizarContaValidada(contasBase, [
     { contextoGrupo: 'BPA', codigosExatos: ['1.01'], palavrasChaveDescricao: ['ativo circulante'] }
@@ -641,13 +803,10 @@ function extrairIndicadoresCompanhiaDfp(
   ]);
   const contaReceitaAnterior = localizarContaValidada(contasAnteriores, [
     { contextoGrupo: 'DRE', codigosExatos: ['3.01'], palavrasChaveDescricao: [
-      'receita de venda', 'receitas da intermediacao financeira', 'receita liquida', 'receitas operacionais'] }
+      'receita de venda', 'receitas da intermediacao financeira', 'receitas de intermediacao financeira',
+      'receita liquida', 'receitas operacionais'] }
   ]);
-  const contaLucroAnterior = localizarContaValidada(contasAnteriores, [
-    { contextoGrupo: 'DRE', codigosExatos: ['3.11.01', '3.11', '3.09', '3.13'], palavrasChaveDescricao: [
-      'atribuido aos socios da empresa controladora', 'lucro/prejuizo consolidado do periodo',
-      'lucro/prejuizo do periodo', 'lucro liquido do periodo'], exigeValorPorAcao: false }
-  ]);
+  const contaLucroAnterior = localizarLucro(contasAnteriores);
 
   // Recomendações finais — FCO/CAPEX/FCL para o DCF (contas 6.01 e 6.02).
   const fluxoCaixa = extrairFluxoCaixaDfp(contasConsolidado, contasIndividual, dtRefer, versao);
@@ -661,6 +820,7 @@ function extrairIndicadoresCompanhiaDfp(
       lucroLiquido,
       ativoTotal,
       patrimonioLiquido,
+      patrimonioLiquidoAtribuido,
       caixaEquivalentes,
       dividaBruta,
       dividaLiquida,
@@ -822,11 +982,18 @@ export class AcumuladorCvmDfpIncremental {
             qtdTotalAcaoCapitalIntegralizado: parseNumeroPublico(
               cols[idxMap['QT_ACAO_TOTAL_CAP_INTEGR']]
             ),
-            qtdAcaoOrdinariaTesouraria: parseNumeroPublico(cols[idxMap['QT_ACAO_ORDIN_TESOURARIA']]),
-            qtdAcaoPreferencialTesouraria: parseNumeroPublico(
-              cols[idxMap['QT_ACAO_PREF_TESOURARIA']]
+            // Colunas reais da CVM: QT_ACAO_*_TESOURO (sem o sufixo
+            // "TESOURARIA" que o parser esperava — por isso a tesouraria
+            // vinha null e as ações em circulação nunca eram derivadas).
+            qtdAcaoOrdinariaTesouraria: parseNumeroPublico(
+              cols[idxMap['QT_ACAO_ORDIN_TESOURO'] ?? idxMap['QT_ACAO_ORDIN_TESOURARIA']]
             ),
-            qtdTotalAcaoTesouraria: parseNumeroPublico(cols[idxMap['QT_ACAO_TOTAL_TESOURARIA']])
+            qtdAcaoPreferencialTesouraria: parseNumeroPublico(
+              cols[idxMap['QT_ACAO_PREF_TESOURO'] ?? idxMap['QT_ACAO_PREF_TESOURARIA']]
+            ),
+            qtdTotalAcaoTesouraria: parseNumeroPublico(
+              cols[idxMap['QT_ACAO_TOTAL_TESOURO'] ?? idxMap['QT_ACAO_TOTAL_TESOURARIA']]
+            )
           };
           return;
         }
@@ -976,16 +1143,48 @@ export class AcumuladorCvmDfpIncremental {
       }
 
       if (compCap) {
-        const temOnEPn =
-          (compCap.qtdAcaoOrdinariaCapitalIntegralizado ?? 0) > 0 &&
-          (compCap.qtdAcaoPreferencialCapitalIntegralizado ?? 0) > 0;
-        const temTesouraria = (compCap.qtdTotalAcaoTesouraria ?? 0) > 0;
-        if (temOnEPn || temTesouraria) {
-          extraidos.avisos.push(
-            `Composição de capital possui ${temOnEPn ? 'múltiplas espécies (ON e PN)' : ''}${
-              temOnEPn && temTesouraria ? ' e ' : ''
-            }${temTesouraria ? 'ações em tesouraria' : ''}: proibida fabricação de LPA/VPA por divisão simples.`
-          );
+        // Algumas companhias reportam as quantidades em milhares de
+        // ações (Vale: 4.539.007 em vez de 4,539 bilhões). A conferência
+        // é lucro atribuído / LPA ≈ ações em circulação: se a razão for
+        // ~1.000× (ou 1.000.000×), as quantidades são escaladas e o
+        // ajuste fica registrado. Fora dessas faixas, nada é alterado.
+        const ind = extraidos.indicadores;
+        const lpaRef =
+          [ind.lpaOnOficialCvm, ind.lpaPnOficialCvm, ind.lpaOficialCvm]
+            .map((v) => v.valorNormalizado)
+            .find((v) => v !== null && v !== undefined && Math.abs(v) >= 0.01) ?? null;
+        const lucroRef = ind.lucroLiquido.valorNormalizado;
+        const circulacaoReportada =
+          compCap.qtdTotalAcaoCapitalIntegralizado !== null &&
+          compCap.qtdTotalAcaoTesouraria !== null
+            ? compCap.qtdTotalAcaoCapitalIntegralizado - compCap.qtdTotalAcaoTesouraria
+            : null;
+        if (
+          lpaRef !== null &&
+          lucroRef !== null &&
+          lucroRef !== 0 &&
+          circulacaoReportada !== null &&
+          circulacaoReportada > 0 &&
+          Math.sign(lucroRef) === Math.sign(lpaRef)
+        ) {
+          const razao = Math.abs(lucroRef / lpaRef) / circulacaoReportada;
+          const fator = [1000, 1000000].find((f) => razao >= f * 0.5 && razao <= f * 2);
+          if (fator) {
+            const escalar = (v: number | null) => (v === null ? null : v * fator);
+            compCap = {
+              ...compCap,
+              qtdAcaoOrdinariaCapitalIntegralizado: escalar(compCap.qtdAcaoOrdinariaCapitalIntegralizado),
+              qtdAcaoPreferencialCapitalIntegralizado: escalar(compCap.qtdAcaoPreferencialCapitalIntegralizado),
+              qtdTotalAcaoCapitalIntegralizado: escalar(compCap.qtdTotalAcaoCapitalIntegralizado),
+              qtdAcaoOrdinariaTesouraria: escalar(compCap.qtdAcaoOrdinariaTesouraria),
+              qtdAcaoPreferencialTesouraria: escalar(compCap.qtdAcaoPreferencialTesouraria),
+              qtdTotalAcaoTesouraria: escalar(compCap.qtdTotalAcaoTesouraria),
+              fatorEscalaQuantidade: fator
+            };
+            extraidos.avisos.push(
+              `Composição de capital reportada em ${fator === 1000 ? 'milhares' : 'milhões'} de ações; quantidades escaladas ×${fator} após conferência lucro atribuído/LPA.`
+            );
+          }
         }
       }
 

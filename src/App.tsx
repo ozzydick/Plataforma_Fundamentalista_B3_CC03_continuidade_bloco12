@@ -16,7 +16,8 @@ import {
   IntegrityStatus,
   AssetImportValidationResult,
   OpcoesImportacao,
-  IndicadorFinanceiro
+  IndicadorFinanceiro,
+  FichaFinanceiraCompleta
 } from './types';
 import {
   CATALOGO_PADRAO_B3,
@@ -385,6 +386,9 @@ export default function App() {
       setValLpa('');
       setValVpa('');
       setValDpa('');
+      setValDcfFcl('');
+      setValDcfDivida('');
+      setValDcfAcoes('');
       setDcfDfp(null);
       setValFonteDados({
         modo: 'MANUAL',
@@ -402,47 +406,53 @@ export default function App() {
       return;
     }
 
-    const origemExibida =
+    const origemBruta =
       typeof ativo.origem === 'string' && ativo.origem.trim() !== ''
         ? ativo.origem.trim()
         : 'Não informada';
+    const origemExibida =
+      origemBruta === 'CVM_DFP'
+        ? 'Fundamentos CVM DFP importados (ficha da Biblioteca)'
+        : origemBruta;
     const dataExibida =
       typeof ativo.dataReferencia === 'string' && ativo.dataReferencia.trim() !== ''
         ? ativo.dataReferencia.trim()
         : 'Não informada';
 
+    // Todos os campos vêm da Biblioteca/ficha quando o dado existe;
+    // campo ausente fica vazio (nunca o texto "null") e nenhum valor do
+    // ativo anterior vaza para o próximo.
+    const campo = (v: number | null | undefined) =>
+      v !== null && v !== undefined && Number.isFinite(v) ? String(v) : '';
+    let da: FichaFinanceiraCompleta['dadosAcao'];
+    try {
+      da = ServicePersistence.carregarEstado().fichasFinanceiras?.[ativo.ticker]?.dadosAcao;
+    } catch {
+      da = undefined;
+    }
     setValSelectedTicker(ativo.ticker);
     setValTicker(ativo.ticker);
-    setValPreco(String(ativo.cotacao));
-    setValLpa(String(ativo.lpa));
-    setValVpa(String(ativo.vpa));
-    setValDpa(String(ativo.dpa));
-    // Recomendações finais — DCF: lê a ficha persistida da ação para oferecer
-    // o FCL extraído da DFP importada (se houver). Leitura local, sem rede.
-    try {
-      const ficha = ServicePersistence.carregarEstado().fichasFinanceiras?.[ativo.ticker];
-      const da = ficha?.dadosAcao;
-      if (da && (da.fluxoCaixaOperacional !== null && da.fluxoCaixaOperacional !== undefined ||
-          da.capex !== null && da.capex !== undefined ||
-          da.fluxoCaixaLivre !== null && da.fluxoCaixaLivre !== undefined)) {
-        setDcfDfp({
-          fco: da.fluxoCaixaOperacional ?? null,
-          capex: da.capex ?? null,
-          fcl: da.fluxoCaixaLivre ?? null,
-          fonte: da.fonteFluxoCaixa ?? null
-        });
-      } else {
-        setDcfDfp(null);
-      }
-      if (da && da.quantidadeAcoesCirculacao) {
-        setValDcfAcoes(String(da.quantidadeAcoesCirculacao));
-      }
-      if (da && da.dividaLiquida !== null && da.dividaLiquida !== undefined) {
-        setValDcfDivida(String(da.dividaLiquida));
-      }
-    } catch {
+    setValPreco(ativo.cotacao > 0 ? String(ativo.cotacao) : campo(da?.cotacao));
+    setValLpa(campo(ativo.lpa ?? da?.lpa));
+    setValVpa(campo(ativo.vpa ?? da?.vpa));
+    setValDpa(campo(ativo.dpa ?? da?.dpa));
+    if (da && (da.fluxoCaixaOperacional !== null && da.fluxoCaixaOperacional !== undefined ||
+        da.capex !== null && da.capex !== undefined ||
+        da.fluxoCaixaLivre !== null && da.fluxoCaixaLivre !== undefined)) {
+      setDcfDfp({
+        fco: da.fluxoCaixaOperacional ?? null,
+        capex: da.capex ?? null,
+        fcl: da.fluxoCaixaLivre ?? null,
+        fonte: da.fonteFluxoCaixa ?? null
+      });
+    } else {
       setDcfDfp(null);
     }
+    // FCL, dívida líquida e ações em circulação já vêm preenchidos da
+    // ficha (editáveis); sem dado na ficha, o campo fica vazio.
+    setValDcfFcl(campo(da?.fluxoCaixaLivre));
+    setValDcfDivida(campo(da?.dividaLiquida));
+    setValDcfAcoes(campo(da?.quantidadeAcoesCirculacao));
     setValFonteDados({
       modo: 'BIBLIOTECA',
       origem: origemExibida,
@@ -3768,6 +3778,21 @@ export default function App() {
                       bibliotecaFiltrada.slice(0, limiteBiblioteca).map((ativo) => {
                         const dyCalc = ativo.cotacao > 0 && ativo.dpa !== null ? (ativo.dpa / ativo.cotacao) * 100 : null;
                         const pvpCalc = ativo.cotacao > 0 && ativo.vpa !== null && ativo.vpa > 0 ? ativo.cotacao / ativo.vpa : null;
+                        // Ausência nunca é branco mudo: diz se ainda não
+                        // foi importado ou se não consta na fonte oficial.
+                        const importado = /CVM|DFP|Informe/i.test(ativo.origem || '');
+                        const semDado = (campo: string) => (
+                          <span
+                            className="text-slate-500 text-[10px] leading-tight block"
+                            title={
+                              importado
+                                ? `${campo} não consta/derivável na fonte oficial importada (${ativo.origem}).`
+                                : `${campo} ainda não importado. Use “Atualizar fundamentos”.`
+                            }
+                          >
+                            {importado ? 'não consta na fonte' : 'aguardando fundamentos'}
+                          </span>
+                        );
                         return (
                           <tr key={ativo.ticker} className="hover:bg-slate-800/60 transition">
                             <td className="p-3.5 font-bold text-white tracking-wide">
@@ -3807,16 +3832,18 @@ export default function App() {
                               )}
                             </td>
                             <td className="p-3.5 text-slate-300">
-                              {ativo.lpa !== null && ativo.lpa !== 0 ? `R$ ${ativo.lpa.toFixed(2)}` : '—'}
+                              {ativo.classe !== 'AÇÃO'
+                                ? <span className="text-slate-500 text-[10px]">não se aplica a fundo</span>
+                                : ativo.lpa !== null && ativo.lpa !== 0 ? `R$ ${ativo.lpa.toFixed(2)}` : semDado('LPA')}
                             </td>
                             <td className="p-3.5 text-slate-300">
-                              {ativo.vpa !== null && ativo.vpa !== 0 ? `R$ ${ativo.vpa.toFixed(2)}` : '—'}
+                              {ativo.vpa !== null && ativo.vpa !== 0 ? `R$ ${ativo.vpa.toFixed(2)}` : semDado('VPA')}
                             </td>
                             <td className="p-3.5 text-slate-300">
-                              {ativo.dpa !== null && ativo.dpa > 0 ? `R$ ${ativo.dpa.toFixed(2)}` : '—'}
+                              {ativo.dpa !== null && ativo.dpa > 0 ? `R$ ${ativo.dpa.toFixed(2)}` : semDado('DPA')}
                             </td>
                             <td className="p-3.5 text-slate-200 font-semibold">
-                              {dyCalc !== null && dyCalc > 0 ? `${dyCalc.toFixed(2)}%` : '—'}
+                              {dyCalc !== null && dyCalc > 0 ? `${dyCalc.toFixed(2)}%` : semDado('DY')}
                             </td>
                             <td className="p-3.5">
                               {pvpCalc !== null ? (
@@ -3841,7 +3868,7 @@ export default function App() {
                                   </span>
                                 </div>
                               ) : (
-                                <span className="text-slate-500">—</span>
+                                semDado('P/VP')
                               )}
                             </td>
                             <td className="p-3.5 text-right space-x-2">

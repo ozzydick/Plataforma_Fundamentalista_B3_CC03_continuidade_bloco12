@@ -203,6 +203,9 @@ export interface ComposicaoCapitalDfpCvm {
   qtdAcaoOrdinariaTesouraria: number | null;
   qtdAcaoPreferencialTesouraria: number | null;
   qtdTotalAcaoTesouraria: number | null;
+  /** Fator aplicado quando a companhia reporta quantidades em milhares
+   * (conferido contra lucro atribuído / LPA); 1 ou ausente = como reportado. */
+  fatorEscalaQuantidade?: number;
 }
 
 export interface DemonstrativoCompanhiaDfpCvm {
@@ -227,6 +230,8 @@ export interface DemonstrativoCompanhiaDfpCvm {
     lucroLiquido: ValorNormalizadoAuditavel<number | null>;
     ativoTotal: ValorNormalizadoAuditavel<number | null>;
     patrimonioLiquido: ValorNormalizadoAuditavel<number | null>;
+    /** PL atribuído aos controladores (PL total − não controladores), base do VPA. */
+    patrimonioLiquidoAtribuido: ValorNormalizadoAuditavel<number | null>;
     caixaEquivalentes: ValorNormalizadoAuditavel<number | null>;
     dividaBruta: ValorNormalizadoAuditavel<number | null>;
     dividaLiquida: ValorNormalizadoAuditavel<number | null>;
@@ -289,6 +294,10 @@ export interface RegistroInformeMensalFiiCvm {
   valorPatrimonialCotas: ValorNormalizadoAuditavel<number | null>;
   totalNumeroCotistas: number | null;
   dividendYieldMes: ValorNormalizadoAuditavel<number | null>;
+  /** Distribuição acumulada por cota: soma de DY mensal × VP/cota nas
+   * competências do informe anual (até 12 meses; mesesDistribuicao diz quantos). */
+  distribuicaoAcumuladaPorCota?: ValorNormalizadoAuditavel<number | null>;
+  mesesDistribuicao?: number;
   // Ativo/Passivo
   totalInvestido: number | null;
   direitosBensImoveis: number | null;
@@ -359,6 +368,9 @@ export interface RegistroInformeMensalFiagroCvm {
   valorPatrimonialCotas: ValorNormalizadoAuditavel<number | null>;
   numeroCotistas: number | null;
   dividendYieldMes: ValorNormalizadoAuditavel<number | null>;
+  /** Distribuição anualizada por cota (DY do mês × VP/cota × 12); o
+   * arquivo FIAGRO é de um único mês, sem histórico para somar 12M. */
+  distribuicaoAnualizadaPorCota?: ValorNormalizadoAuditavel<number | null>;
   creditosAgronegocioCra: number | null;
   imoveisRurais: number | null;
   participacoesSocietariasAgro: number | null;

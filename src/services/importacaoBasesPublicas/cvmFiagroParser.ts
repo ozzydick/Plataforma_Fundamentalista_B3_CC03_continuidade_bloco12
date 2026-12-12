@@ -308,8 +308,10 @@ export class AcumuladorCvmFiagroIncremental {
               arquivoOrigem: nomeArquivo,
               dataReferencia: dataNorm.dataIso,
               dataEntrega: dataEntregaFinal,
-              // CC03.3 — item médio 10: DY do Informe Mensal CVM é fração.
-              formatoFonte: 'FRACAO_CVM'
+              // Arquivo real FIAGRO: Dividend_Yield_Mes vem em
+              // PERCENTUAL (0,83 = 0,83% a.m.), diferente do FII, que
+              // vem em fração (0,0069). Tratar como fração inflava ×100.
+              formatoFonte: 'PERCENTUAL'
             }),
             creditosAgronegocioCra: parseNumeroPublico(
               obterColunaFiagro(cols, idxMap, [
@@ -417,6 +419,36 @@ export class AcumuladorCvmFiagroIncremental {
           `Subclasse "${sub.nomeSubclasse}" (CNPJ ${sub.cnpjClasse}, ${sub.dataReferencia} v${sub.versao}) sem registro principal correspondente.`
         );
       }
+    }
+
+    // Distribuição anualizada por cota (base do DPA/DY): o arquivo
+    // FIAGRO é de um único mês, então DY do mês × VP/cota × 12, com a
+    // anualização explícita na metodologia (não é soma de 12 meses).
+    for (const reg of Object.values(this.registrosConsolidados)) {
+      const dy = reg.dividendYieldMes.valorNormalizado;
+      const vp = reg.valorPatrimonialCotas.valorNormalizado;
+      const valor =
+        dy !== null && dy !== undefined && vp !== null && vp !== undefined && vp > 0
+          ? (dy / 100) * vp * 12
+          : null;
+      reg.distribuicaoAnualizadaPorCota = {
+        campo: 'distribuicaoAnualizadaPorCota',
+        valorOriginal: valor,
+        unidadeOriginal: 'UNIDADE',
+        valorNormalizado: valor,
+        unidadeNormalizada: 'R$/COTA',
+        fonte: `CVM Informe Mensal FIAGRO (${reg.dataReferencia})`,
+        arquivoOrigem: 'inf_mensal_fiagro',
+        dataReferencia: reg.dataReferencia,
+        dataEntrega: reg.dataEntrega,
+        dataProcessamento: new Date().toISOString(),
+        metodologia:
+          'DY do mês × valor patrimonial da cota × 12 (anualização do mês do informe; o arquivo FIAGRO não traz o histórico de 12 meses).',
+        registroValidacao:
+          valor !== null
+            ? `VALIDADO_DISTRIBUICAO_FIAGRO: ${valor.toFixed(4)} R$/cota anualizado.`
+            : 'VALIDADO_AUSENTE_NULL: sem DY mensal/VP no informe FIAGRO.'
+      };
     }
 
     return {

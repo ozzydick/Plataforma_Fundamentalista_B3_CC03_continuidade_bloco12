@@ -36,6 +36,10 @@ export interface DadosAcao {
   receitaLiquida?: number | null;
   ebitda?: number | null;
   patrimonioLiquido?: number | null;
+  /** PL atribuído aos controladores (base do VPA derivado). */
+  patrimonioLiquidoAtribuido?: number | null;
+  /** Dividendos/JCP pagos no exercício (DFC 6.03), base do DPA. */
+  proventosPagosExercicio?: number | null;
   dividaLiquida?: number | null;
   roe?: number | null;
   margemLiquida?: number | null;

@@ -1442,6 +1442,7 @@ export async function processarBasesPublicasParaPrevia(params: {
     let dataReferenciaContabil: string | null = null;
     let dataEntregaContabil: string | null = null;
     let vpaNormalizado: ValorNormalizadoAuditavel<number | null> | undefined;
+    let dpaNormalizado: ValorNormalizadoAuditavel<number | null> | undefined;
     let lpaNormalizado: ValorNormalizadoAuditavel<number | null> | undefined;
     let dyMensalNormalizado: ValorNormalizadoAuditavel<number | null> | undefined;
     let patrimonioLiquidoNormalizado: ValorNormalizadoAuditavel<number | null> | undefined;
@@ -1514,8 +1515,13 @@ export async function processarBasesPublicasParaPrevia(params: {
       ) {
         lpaNormalizado = cia.indicadoresExtraidos.lpaOnOficialCvm;
       } else if (
-        !bundle.dfp.multiplosTickers &&
-        cia.indicadoresExtraidos.lpaOficialCvm.valorNormalizado !== null
+        cia.indicadoresExtraidos.lpaOficialCvm.valorNormalizado !== null &&
+        (!bundle.dfp.multiplosTickers ||
+          // Espécie única no capital (ex.: BB só ON): o LPA geral da
+          // conta 3.99 é o LPA da classe, mesmo com outros tickers.
+          (cia.composicaoCapital &&
+            ((cia.composicaoCapital.qtdAcaoOrdinariaCapitalIntegralizado ?? 0) > 0) !==
+              ((cia.composicaoCapital.qtdAcaoPreferencialCapitalIntegralizado ?? 0) > 0)))
       ) {
         lpaNormalizado = cia.indicadoresExtraidos.lpaOficialCvm;
       } else {
@@ -1530,8 +1536,107 @@ export async function processarBasesPublicasParaPrevia(params: {
           };
         }
       }
+      if (lpaNormalizado.valorNormalizado === 0) {
+        // Zero de conta-pai placeholder não é LPA: ausência explicada.
+        lpaNormalizado = {
+          ...lpaNormalizado,
+          valorNormalizado: null,
+          metodologia:
+            'LPA básico da classe não consta com valor na DFP (contas 3.99 zeradas/ausentes); preservado null.',
+          registroValidacao: 'VALIDADO_AUSENTE_NULL: LPA zerado/ausente na DFP.'
+        };
+      }
 
+      // VPA e DPA derivados das fontes oficiais (a DFP não traz conta
+      // unitária de VPA): VPA = PL atribuído aos controladores / ações
+      // em circulação (total integralizado − tesouraria, composição de
+      // capital); DPA = dividendos/JCP pagos no exercício (DFC 6.03) /
+      // ações em circulação. Sem composição de capital ou PL, fica null
+      // com o motivo — nunca estimado.
+      const ccDeriv = cia.composicaoCapital;
+      const acoesCirculacaoDeriv =
+        ccDeriv &&
+        ccDeriv.qtdTotalAcaoCapitalIntegralizado !== null &&
+        ccDeriv.qtdTotalAcaoTesouraria !== null
+          ? ccDeriv.qtdTotalAcaoCapitalIntegralizado - ccDeriv.qtdTotalAcaoTesouraria
+          : null;
+      const plAtribuido =
+        cia.indicadoresExtraidos.patrimonioLiquidoAtribuido?.valorNormalizado ?? null;
+      // LPA derivado quando a conta 3.99 vem zerada/ausente na DFP
+      // (ex.: Americanas, TIM, units): lucro atribuído / ações em
+      // circulação, mesma base do VPA derivado.
+      const lucroAtribuido = cia.indicadoresExtraidos.lucroLiquido.valorNormalizado;
+      if (
+        lpaNormalizado.valorNormalizado === null &&
+        lucroAtribuido !== null &&
+        lucroAtribuido !== 0 &&
+        acoesCirculacaoDeriv !== null &&
+        acoesCirculacaoDeriv > 0
+      ) {
+        const lpaDerivado = lucroAtribuido / acoesCirculacaoDeriv;
+        lpaNormalizado = {
+          campo: 'lpa',
+          valorOriginal: `${lucroAtribuido} / ${acoesCirculacaoDeriv}`,
+          unidadeOriginal: 'UNIDADE',
+          valorNormalizado: lpaDerivado,
+          unidadeNormalizada: 'R$/ACAO',
+          fonte: `CVM DFP — lucro atribuído aos controladores / ações em circulação (composição de capital v${ccDeriv!.versao})`,
+          arquivoOrigem: ccDeriv!.arquivoOrigem || 'dfp_cia_aberta_composicao_capital.csv',
+          dataReferencia: cia.dtRefer,
+          dataEntrega: null,
+          dataProcessamento: agoraIso,
+          metodologia:
+            'LPA derivado: lucro líquido atribuído aos controladores dividido pelas ações em circulação (a conta 3.99 da DFP veio zerada/ausente para a classe).',
+          registroValidacao: `VALIDADO_LPA_DERIVADO: ${lucroAtribuido} / ${acoesCirculacaoDeriv} = ${lpaDerivado.toFixed(4)} R$/ação.`
+        };
+      }
       vpaNormalizado = cia.indicadoresExtraidos.vpaOficialCvm;
+      if (
+        vpaNormalizado.valorNormalizado === null &&
+        plAtribuido !== null &&
+        acoesCirculacaoDeriv !== null &&
+        acoesCirculacaoDeriv > 0
+      ) {
+        const vpaDerivado = plAtribuido / acoesCirculacaoDeriv;
+        vpaNormalizado = {
+          campo: 'vpa',
+          valorOriginal: `${plAtribuido} / ${acoesCirculacaoDeriv}`,
+          unidadeOriginal: 'UNIDADE',
+          valorNormalizado: vpaDerivado,
+          unidadeNormalizada: 'R$/ACAO',
+          fonte: `CVM DFP — PL atribuído aos controladores / ações em circulação (composição de capital v${ccDeriv!.versao})`,
+          arquivoOrigem: ccDeriv!.arquivoOrigem || 'dfp_cia_aberta_composicao_capital.csv',
+          dataReferencia: cia.dtRefer,
+          dataEntrega: null,
+          dataProcessamento: agoraIso,
+          metodologia:
+            'VPA derivado: patrimônio líquido atribuído aos controladores dividido pelas ações em circulação (total integralizado menos tesouraria). ON e PN compartilham o mesmo valor patrimonial por ação nesta derivação.',
+          registroValidacao: `VALIDADO_VPA_DERIVADO: ${plAtribuido} / ${acoesCirculacaoDeriv} = ${vpaDerivado.toFixed(4)} R$/ação.`
+        };
+      }
+      const proventosPagos = cia.indicadoresExtraidos.proventosDfc;
+      if (
+        proventosPagos.valorNormalizado !== null &&
+        acoesCirculacaoDeriv !== null &&
+        acoesCirculacaoDeriv > 0
+      ) {
+        const dpaDerivado = proventosPagos.valorNormalizado / acoesCirculacaoDeriv;
+        dpaNormalizado = {
+          campo: 'dpa',
+          valorOriginal: `${proventosPagos.valorNormalizado} / ${acoesCirculacaoDeriv}`,
+          unidadeOriginal: 'UNIDADE',
+          valorNormalizado: dpaDerivado,
+          unidadeNormalizada: 'R$/ACAO',
+          fonte: proventosPagos.fonte,
+          arquivoOrigem: proventosPagos.arquivoOrigem,
+          dataReferencia: cia.dtRefer,
+          dataEntrega: null,
+          dataProcessamento: agoraIso,
+          metodologia:
+            'DPA derivado: dividendos/JCP pagos aos acionistas no exercício (DFC, linhas 6.03) divididos pelas ações em circulação. É o provento pago no exercício por ação, não o declarado por classe.',
+          registroValidacao: `VALIDADO_DPA_DERIVADO: ${proventosPagos.valorNormalizado} / ${acoesCirculacaoDeriv} = ${dpaDerivado.toFixed(4)} R$/ação.`
+        };
+      }
 
       if (lpaNormalizado.valorNormalizado === null) {
         camposAusentesPreservadosNull.push('lpa');
@@ -1539,13 +1644,22 @@ export async function processarBasesPublicasParaPrevia(params: {
       if (vpaNormalizado.valorNormalizado === null) {
         camposAusentesPreservadosNull.push('vpa');
         ressalvas.push(
-          'VPA por ação não consta como conta unitária explícita no CVM DFP e não é fabricado por divisão simples (ações ON/PN e tesouraria); mantido null.'
+          plAtribuido === null
+            ? 'VPA não derivado: patrimônio líquido não consta na DFP importada.'
+            : 'VPA não derivado: composição de capital (ações em circulação) não consta na DFP importada.'
+        );
+      }
+      if (!dpaNormalizado || dpaNormalizado.valorNormalizado === null) {
+        camposAusentesPreservadosNull.push('dpa');
+        ressalvas.push(
+          proventosPagos.valorNormalizado === null
+            ? 'DPA não derivado: nenhuma linha de dividendos/JCP pagos a acionistas na DFC da DFP.'
+            : 'DPA não derivado: composição de capital (ações em circulação) não consta na DFP importada.'
         );
       }
       if (dividaLiquidaNormalizada.valorNormalizado === null) {
         camposAusentesPreservadosNull.push('dividaLiquida');
       }
-      camposAusentesPreservadosNull.push('dpa');
 
       for (const av of cia.avisos) {
         ressalvas.push(av);
@@ -1562,12 +1676,21 @@ export async function processarBasesPublicasParaPrevia(params: {
       quantidadeCotasOuAcoesNormalizada = f.quantidadeCotasEmitidas;
       vpaNormalizado = f.valorPatrimonialCotas;
       dyMensalNormalizado = f.dividendYieldMes;
+      dpaNormalizado = f.distribuicaoAcumuladaPorCota;
 
       if (vpaNormalizado.valorNormalizado === null) {
         camposAusentesPreservadosNull.push('valorPatrimonialCota');
       }
       if (dyMensalNormalizado.valorNormalizado === null) {
         camposAusentesPreservadosNull.push('dividendYieldMes');
+      }
+      if (!dpaNormalizado || dpaNormalizado.valorNormalizado === null) {
+        camposAusentesPreservadosNull.push('dpa');
+        ressalvas.push('DPA não derivado: informe FII sem DY mensal/valor patrimonial nas competências do ano.');
+      } else if ((f.mesesDistribuicao ?? 12) < 12) {
+        ressalvas.push(
+          `DPA é a distribuição acumulada de ${f.mesesDistribuicao} competência(s) do informe anual (arquivo do ano ainda sem 12 meses); o DY resultante subestima o de 12 meses.`
+        );
       }
       if (f.incompletoMotivo) {
         ressalvas.push(f.incompletoMotivo);
@@ -1589,12 +1712,17 @@ export async function processarBasesPublicasParaPrevia(params: {
       quantidadeCotasOuAcoesNormalizada = fg.quantidadeCotasEmitidas;
       vpaNormalizado = fg.valorPatrimonialCotas;
       dyMensalNormalizado = fg.dividendYieldMes;
+      dpaNormalizado = fg.distribuicaoAnualizadaPorCota;
 
       if (vpaNormalizado.valorNormalizado === null) {
         camposAusentesPreservadosNull.push('vpa');
       }
       if (dyMensalNormalizado.valorNormalizado === null) {
         camposAusentesPreservadosNull.push('dividendYieldMes');
+      }
+      if (!dpaNormalizado || dpaNormalizado.valorNormalizado === null) {
+        camposAusentesPreservadosNull.push('dpa');
+        ressalvas.push('DPA não derivado: informe FIAGRO sem DY mensal/valor patrimonial no mês.');
       }
       if (fg.conflitoMesmoCnpjClassesDiferentes && fg.detalheConflitoCnpj) {
         ressalvas.push(fg.detalheConflitoCnpj);
@@ -1689,9 +1817,7 @@ export async function processarBasesPublicasParaPrevia(params: {
 
     const novoDpa =
       bundle.dfp || bundle.fii || bundle.fiagro
-        ? ativoExistente && !bundle.dfp && !bundle.fii && !bundle.fiagro
-          ? ativoExistente.dpa
-          : null
+        ? dpaNormalizado?.valorNormalizado ?? null
         : ativoExistente?.dpa ?? null;
 
     const ativoProposto: AtivoFundamentalista = {
@@ -1739,6 +1865,12 @@ export async function processarBasesPublicasParaPrevia(params: {
         patrimonioLiquido: bundle.dfp
           ? patrimonioLiquidoNormalizado?.valorNormalizado ?? null
           : fichaBase.dadosAcao?.patrimonioLiquido ?? null,
+        patrimonioLiquidoAtribuido: bundle.dfp
+          ? bundle.dfp.cia.indicadoresExtraidos.patrimonioLiquidoAtribuido?.valorNormalizado ?? null
+          : fichaBase.dadosAcao?.patrimonioLiquidoAtribuido ?? null,
+        proventosPagosExercicio: bundle.dfp
+          ? bundle.dfp.cia.indicadoresExtraidos.proventosDfc.valorNormalizado
+          : fichaBase.dadosAcao?.proventosPagosExercicio ?? null,
         dividaLiquida: bundle.dfp
           ? dividaLiquidaNormalizada?.valorNormalizado ?? null
           : fichaBase.dadosAcao?.dividaLiquida ?? null,

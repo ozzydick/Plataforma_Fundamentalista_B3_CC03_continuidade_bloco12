@@ -505,6 +505,57 @@ export class AcumuladorCvmFiiIncremental {
       }
     }
 
+    // Distribuição acumulada por cota (base do DPA/DY do fundo): soma,
+    // nas até 12 competências mais recentes do informe anual, de
+    // DY mensal (%) × valor patrimonial da cota do mês. O informe do
+    // ano corrente pode ter menos de 12 competências — mesesDistribuicao
+    // registra quantas entraram, sem anualizar nem inventar mês.
+    const mesesPorCnpj: Record<string, RegistroInformeMensalFiiCvm[]> = {};
+    for (const r of Object.values(this.todosRegistrosPorChave)) {
+      (mesesPorCnpj[r.cnpjFundoClasse] ??= []).push(r);
+    }
+    for (const [cnpj, consolidado] of Object.entries(fundosConsolidados)) {
+      const porData = new Map<string, RegistroInformeMensalFiiCvm>();
+      for (const r of mesesPorCnpj[cnpj] || []) {
+        const atual = porData.get(r.dataReferencia);
+        if (!atual || r.versao >= atual.versao) porData.set(r.dataReferencia, r);
+      }
+      const meses = [...porData.values()]
+        .filter((r) => r.dataReferencia <= consolidado.dataReferencia)
+        .sort((a, b) => a.dataReferencia.localeCompare(b.dataReferencia))
+        .slice(-12);
+      let soma = 0;
+      let usados = 0;
+      for (const r of meses) {
+        const dy = r.dividendYieldMes.valorNormalizado;
+        const vp = r.valorPatrimonialCotas.valorNormalizado;
+        if (dy !== null && dy !== undefined && vp !== null && vp !== undefined && vp > 0) {
+          soma += (dy / 100) * vp;
+          usados++;
+        }
+      }
+      consolidado.mesesDistribuicao = usados;
+      consolidado.distribuicaoAcumuladaPorCota = {
+        campo: 'distribuicaoAcumuladaPorCota',
+        valorOriginal: usados > 0 ? soma : null,
+        unidadeOriginal: 'UNIDADE',
+        valorNormalizado: usados > 0 ? soma : null,
+        unidadeNormalizada: 'R$/COTA',
+        fonte: `CVM Informe Mensal FII (${usados} competência(s) até ${consolidado.dataReferencia})`,
+        arquivoOrigem: 'inf_mensal_fii_complemento',
+        dataReferencia: consolidado.dataReferencia,
+        dataEntrega: consolidado.dataEntrega,
+        dataProcessamento: new Date().toISOString(),
+        metodologia:
+          `Soma de DY mensal × valor patrimonial da cota em ${usados} competência(s) do informe anual` +
+          (usados < 12 ? ' (menos de 12 meses no arquivo; DY resultante subestima o de 12 meses).' : '.'),
+        registroValidacao:
+          usados > 0
+            ? `VALIDADO_DISTRIBUICAO_FII: ${soma.toFixed(4)} R$/cota em ${usados} mês(es).`
+            : 'VALIDADO_AUSENTE_NULL: sem DY mensal/VP nas competências do informe.'
+      };
+    }
+
     return {
       valido: Object.keys(fundosConsolidados).length > 0 && this.erros.length === 0,
       tipoFonte: 'CVM_FII',

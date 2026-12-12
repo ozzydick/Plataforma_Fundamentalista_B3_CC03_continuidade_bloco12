@@ -41,12 +41,9 @@ import {
 } from './services/validation';
 import {
   ServiceImportacaoBasesPublicas,
-  PreviaImportacaoBasesPublicas,
-  RelatorioHomologacaoCC03,
   EntradaArquivoImportacaoPublica,
   VinculoIdentidadeAtivo,
   ItemPreviaImportacaoBasePublica,
-  ProgressoImportacaoBasePublica,
   gerarRelatorioHomologacaoCC03
 } from './services/importacaoBasesPublicas';
 import {
@@ -69,6 +66,15 @@ import {
   type AgregadoMercado,
   type PainelFundamentalista
 } from './services/painelFundamentalista';
+import {
+  ESTADO_INICIAL_MODAL_BASES,
+  iniciarProcessamentoBases,
+  concluirProcessamentoBases,
+  interromperProcessamentoBases,
+  falharProcessamentoBases,
+  rotuloCompetenciasAposConfirmacao,
+  type EstadoModalBasesPublicas
+} from './services/modalBasesPublicas';
 
 Chart.register(...registerables);
 
@@ -157,26 +163,12 @@ export default function App() {
   });
 
   // Modal de importação de Bases Públicas B3 + CVM (CC03.1.1)
-  const [modalBasesPublicas, setModalBasesPublicas] = useState<{
-    isOpen: boolean;
-    carregando: boolean;
-    progresso: ProgressoImportacaoBasePublica | null;
-    arquivosCarregados: EntradaArquivoImportacaoPublica[];
-    vinculosManuais: VinculoIdentidadeAtivo[];
-    previa: PreviaImportacaoBasesPublicas | null;
-    relatorioHomologacao: RelatorioHomologacaoCC03 | null;
-    abaDetalhe: 'reconciliados' | 'arquivos' | 'pendentes' | 'conflitos' | 'homologacao' | 'associacoes';
-  }>({
-    isOpen: false,
-    carregando: false,
-    progresso: null,
-    arquivosCarregados: [],
-    vinculosManuais: [],
-    previa: null,
-    relatorioHomologacao: null,
-    abaDetalhe: 'reconciliados'
-  });
+  const [modalBasesPublicas, setModalBasesPublicas] =
+    useState<EstadoModalBasesPublicas>(ESTADO_INICIAL_MODAL_BASES);
   const abortControllerBasesRef = useRef<AbortController | null>(null);
+  // Competências baixadas pelo fluxo automático aguardando a confirmação da
+  // prévia: o cabeçalho só afirma "Fundamentos: ..." após a gravação efetiva.
+  const competenciasFundamentosPendentesRef = useRef<string | null>(null);
 
   // Tela de associação manual de pendências: ativo escolhido por pendência,
   // confirmação pendente (sempre explícita) e confirmação de desfazer.
@@ -237,7 +229,9 @@ export default function App() {
   const [atualizandoCotacoes, setAtualizandoCotacoes] = useState<boolean>(false);
   const [atualizandoFundamentos, setAtualizandoFundamentos] = useState<boolean>(false);
   const [ultimaFundamentos, setUltimaFundamentos] = useState<string>(() => {
-    try { return localStorage.getItem('b3_ultima_fundamentos') || ''; } catch { return ''; }
+    // Chave nova: a antiga foi gravada pelo bug de 12/12/2026 antes da
+    // confirmação, então não é prova de fundamentos aplicados.
+    try { return localStorage.getItem('b3_fundamentos_confirmados') || ''; } catch { return ''; }
   });
   const [mercadoAgregados, setMercadoAgregados] = useState<Record<string, AgregadoMercado>>(() => {
     try {
@@ -731,11 +725,13 @@ export default function App() {
         }
       } catch { /* mercado é complementar; fundamentos seguem */ }
       const rotulo = competencias.join(' · ');
-      setUltimaFundamentos(rotulo);
-      try { localStorage.setItem('b3_ultima_fundamentos', rotulo); } catch { /* ignora */ }
+      // Ainda NÃO grava o rótulo de competências: baixar não é aplicar. Ele
+      // só vira "Fundamentos: ..." no cabeçalho após confirmar a prévia.
+      competenciasFundamentosPendentesRef.current = rotulo;
       addToast(`Fundamentos baixados da CVM (${rotulo}). Confira a prévia e confirme para aplicar.`, 'sucesso');
       await executarFluxoStreamingBasesPublicas(entradas, 'reconciliados');
     } catch (e: any) {
+      competenciasFundamentosPendentesRef.current = null;
       addToast(
         `${e?.message || 'Não foi possível atualizar os fundamentos.'} Seus dados atuais foram mantidos; a importação manual continua disponível.`,
         'erro'
@@ -997,7 +993,15 @@ export default function App() {
   };
 
   // --- HANDLERS IMPORTAÇÃO DE BASES PÚBLICAS B3 + CVM (CC03.1.1) ---
+  // Fechar sem confirmar descarta as competências pendentes do fluxo
+  // automático: nada foi gravado, o cabeçalho não pode afirmá-las.
+  const handleFecharModalBasesPublicas = () => {
+    competenciasFundamentosPendentesRef.current = null;
+    setModalBasesPublicas((prev) => ({ ...prev, isOpen: false }));
+  };
+
   const handleAbrirModalBasesPublicas = () => {
+    competenciasFundamentosPendentesRef.current = null;
     if (abortControllerBasesRef.current) {
       abortControllerBasesRef.current.abort();
       abortControllerBasesRef.current = null;
@@ -1125,6 +1129,7 @@ export default function App() {
   };
 
   const handleCancelarProcessamentoBasesPublicas = () => {
+    competenciasFundamentosPendentesRef.current = null;
     if (abortControllerBasesRef.current) {
       abortControllerBasesRef.current.abort();
       abortControllerBasesRef.current = null;
@@ -1153,14 +1158,12 @@ export default function App() {
     const controller = new AbortController();
     abortControllerBasesRef.current = controller;
 
-    setModalBasesPublicas((prev) => ({
-      ...prev,
-      carregando: true,
-      progresso: null,
-      arquivosCarregados: entradas,
-      previa: null,
-      relatorioHomologacao: null
-    }));
+    // Abre o modal já no carregamento: o fluxo automático parte da
+    // Biblioteca (modal fechado) e a prévia precisa aparecer na tela.
+    const vinculosVigentes = vinculosOverride ?? vinculosManuais;
+    setModalBasesPublicas((prev) =>
+      iniciarProcessamentoBases(prev, entradas, vinculosVigentes)
+    );
 
     try {
       const estadoAtual = ServicePersistence.carregarEstado();
@@ -1169,7 +1172,7 @@ export default function App() {
         arquivos: entradas,
         bibliotecaAtual: estadoAtual.biblioteca,
         fichasAtuais: estadoAtual.fichasFinanceiras,
-        vinculosManuais: vinculosOverride ?? modalBasesPublicas.vinculosManuais,
+        vinculosManuais: vinculosVigentes,
         modoHomologacao: true,
         limiteMemoriaBytes: 256 * 1024 * 1024,
         signal: controller.signal,
@@ -1184,12 +1187,7 @@ export default function App() {
 
       if (abortControllerBasesRef.current !== controller) return;
       if (previa.cancelado || controller.signal.aborted) {
-        setModalBasesPublicas((prev) => ({
-          ...prev,
-          carregando: false,
-          progresso: null,
-          previa
-        }));
+        setModalBasesPublicas((prev) => interromperProcessamentoBases(prev, previa));
         return;
       }
 
@@ -1199,22 +1197,17 @@ export default function App() {
         estadoAtual.biblioteca
       );
 
-      setModalBasesPublicas((prev) => ({
-        ...prev,
-        carregando: false,
-        progresso: null,
-        arquivosCarregados: entradas,
-        previa,
-        relatorioHomologacao: relatorio,
-        abaDetalhe: abaInicial
-      }));
+      setModalBasesPublicas((prev) =>
+        concluirProcessamentoBases(prev, entradas, previa, relatorio, abaInicial)
+      );
       addToast(
         `Bases públicas processadas via streaming incremental (${previa.arquivosAnalisados.length} arquivo(s), ${previa.itensReconciliados.length} ativo(s) reconciliado(s)) sem alterar a Biblioteca!`,
         'sucesso'
       );
     } catch (err: any) {
       if (abortControllerBasesRef.current !== controller) return;
-      setModalBasesPublicas((prev) => ({ ...prev, carregando: false, progresso: null }));
+      competenciasFundamentosPendentesRef.current = null;
+      setModalBasesPublicas((prev) => falharProcessamentoBases(prev));
       addToast(
         `Falha ao processar arquivos de bases públicas: ${err?.message || String(err)}`,
         'erro'
@@ -1265,13 +1258,10 @@ export default function App() {
     const controller = new AbortController();
     abortControllerBasesRef.current = controller;
 
-    setModalBasesPublicas((prev) => ({
-      ...prev,
-      carregando: true,
-      progresso: null,
-      previa: null,
-      relatorioHomologacao: null
-    }));
+    const vinculosVigentes = vinculosOverride ?? vinculosManuais;
+    setModalBasesPublicas((prev) =>
+      iniciarProcessamentoBases(prev, prev.arquivosCarregados, vinculosVigentes)
+    );
     try {
       const estadoAtual = ServicePersistence.carregarEstado();
       const { previa, relatorio } =
@@ -1279,7 +1269,7 @@ export default function App() {
           estadoAtual.biblioteca,
           estadoAtual.fichasFinanceiras,
           {
-            vinculosManuais: vinculosOverride ?? modalBasesPublicas.vinculosManuais,
+            vinculosManuais: vinculosVigentes,
             limiteMemoriaBytes: 256 * 1024 * 1024,
             signal: controller.signal,
             onProgress: (info) => {
@@ -1293,21 +1283,16 @@ export default function App() {
         );
 
       if (abortControllerBasesRef.current !== controller) return;
-      setModalBasesPublicas((prev) => ({
-        ...prev,
-        carregando: false,
-        progresso: null,
-        previa,
-        relatorioHomologacao: relatorio,
-        abaDetalhe: 'homologacao'
-      }));
+      setModalBasesPublicas((prev) =>
+        concluirProcessamentoBases(prev, prev.arquivosCarregados, previa, relatorio, 'homologacao')
+      );
       addToast(
         'Homologação 1.0.0-CC03.1.1 concluída com sucesso para os 5 ativos reais (BBAS3, ITUB4, HGLG11, MXRF11, SNAG11) sem alterar a Biblioteca!',
         'sucesso'
       );
     } catch (err: any) {
       if (abortControllerBasesRef.current !== controller) return;
-      setModalBasesPublicas((prev) => ({ ...prev, carregando: false, progresso: null }));
+      setModalBasesPublicas((prev) => falharProcessamentoBases(prev));
       addToast(
         `Erro ao executar homologação CC03.1.1: ${err?.message || String(err)}`,
         'erro'
@@ -1381,6 +1366,21 @@ export default function App() {
 
     const estadoAtualizado = ServicePersistence.carregarEstado();
     setBiblioteca(estadoAtualizado.biblioteca);
+
+    // Só agora, com a gravação efetiva, o cabeçalho pode afirmar as
+    // competências dos fundamentos automáticos.
+    const rotuloCompetencias = rotuloCompetenciasAposConfirmacao(
+      competenciasFundamentosPendentesRef.current,
+      true
+    );
+    competenciasFundamentosPendentesRef.current = null;
+    if (rotuloCompetencias) {
+      setUltimaFundamentos(rotuloCompetencias);
+      try {
+        localStorage.setItem('b3_fundamentos_confirmados', rotuloCompetencias);
+        localStorage.removeItem('b3_ultima_fundamentos');
+      } catch { /* ignora */ }
+    }
 
     if (valSelectedTicker) {
       const ativoAtualizado = estadoAtualizado.biblioteca.find(
@@ -4934,7 +4934,7 @@ export default function App() {
               </div>
               <button
                 type="button"
-                onClick={() => setModalBasesPublicas((prev) => ({ ...prev, isOpen: false }))}
+                onClick={handleFecharModalBasesPublicas}
                 className="text-slate-400 hover:text-white text-lg font-bold p-1 cursor-pointer"
               >
                 ✕
@@ -5554,7 +5554,7 @@ export default function App() {
               <div className="flex gap-3">
                 <button
                   type="button"
-                  onClick={() => setModalBasesPublicas((prev) => ({ ...prev, isOpen: false }))}
+                  onClick={handleFecharModalBasesPublicas}
                   className="px-4 py-2 text-xs font-semibold rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 transition cursor-pointer"
                 >
                   Cancelar

@@ -114,12 +114,16 @@ export class AcumuladorCvmFiagroIncremental {
           const gruposObrigatorios: string[][] = [
             ['CNPJ_CLASSE', 'CNPJ_FUNDO_CLASSE', 'CNPJ_FUNDO'],
             ['DATA_REFERENCIA', 'DT_REFER'],
-            ['VERSAO'],
+            // O arquivo real de subclasses da CVM não traz Versao
+            // (CNPJ_Classe;Nome_Classe;Data_Referencia;Nome_Subclasse;
+            // Numero_Cotas;Valor_Patrimonial_Cota) — exigir a coluna
+            // rejeitava o arquivo inteiro (296/296 linhas ao vivo).
+            ...(ehSubclasse ? [] : [['VERSAO']]),
             ...(ehSubclasse
               ? [
                   ['NOME_SUBCLASSE', 'DENOM_SUBCLASSE', 'SUBCLASSE', 'NOME_CLASSE'],
-                  ['QUANTIDADE_COTAS_EMITIDAS', 'COTAS_EMITIDAS'],
-                  ['VALOR_PATRIMONIAL_COTAS', 'VL_PATRIM_COTA', 'VPA']
+                  ['QUANTIDADE_COTAS_EMITIDAS', 'COTAS_EMITIDAS', 'NUMERO_COTAS'],
+                  ['VALOR_PATRIMONIAL_COTAS', 'VALOR_PATRIMONIAL_COTA', 'VL_PATRIM_COTA', 'VPA']
                   // CC03.3 — item médio 8: Patrimonio_Liquido NÃO é
                   // obrigatório na subclasse — o registro continua válido
                   // sem ele (o parser preserva null).
@@ -199,11 +203,12 @@ export class AcumuladorCvmFiagroIncremental {
             nomeClassePai: nomeClassePai?.trim(),
             codigoIsin: isinNorm.isin,
             quantidadeCotasEmitidas: parseNumeroPublico(
-              obterColunaFiagro(cols, idxMap, ['QUANTIDADE_COTAS_EMITIDAS', 'COTAS_EMITIDAS'])
+              obterColunaFiagro(cols, idxMap, ['QUANTIDADE_COTAS_EMITIDAS', 'COTAS_EMITIDAS', 'NUMERO_COTAS'])
             ),
             valorPatrimonialCotas: parseNumeroPublico(
               obterColunaFiagro(cols, idxMap, [
                 'VALOR_PATRIMONIAL_COTAS',
+                'VALOR_PATRIMONIAL_COTA',
                 'VL_PATRIM_COTA',
                 'VPA'
               ])
@@ -364,7 +369,15 @@ export class AcumuladorCvmFiagroIncremental {
 
     for (const sub of this.subclassesPendentes) {
       const k = `${sub.cnpjClasse}|${sub.dataReferencia}|v${sub.versao}`;
-      const candidatos = porCnpjDataVersao[k] || [];
+      let candidatos = porCnpjDataVersao[k] || [];
+      if (candidatos.length === 0) {
+        // Subclasse real não traz Versao (assume 1); se o principal foi
+        // reapresentado (v2+), une pela maior versão do mesmo CNPJ/data.
+        const mesmaData = Object.entries(porCnpjDataVersao)
+          .filter(([chave]) => chave.startsWith(`${sub.cnpjClasse}|${sub.dataReferencia}|v`))
+          .sort(([a], [b]) => a.localeCompare(b));
+        if (mesmaData.length > 0) candidatos = mesmaData[mesmaData.length - 1][1];
+      }
 
       if (candidatos.length === 1) {
         const pai = candidatos[0];

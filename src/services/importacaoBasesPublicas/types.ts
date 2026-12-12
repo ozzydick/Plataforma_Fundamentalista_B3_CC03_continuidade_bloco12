@@ -463,6 +463,14 @@ export interface ResumoArquivoReconhecido {
   quantidadeRegistros: number;
   registrosAceitos?: number;
   registrosRejeitados?: number;
+  /**
+   * Linhas de componente interno não aproveitado (ex.: arquivo do ZIP
+   * rejeitado por colunas obrigatórias ausentes). NÃO entram na taxa de
+   * rejeição do gate — não são registro corrompido, são componente fora
+   * do formato esperado, sinalizado em erros/avisos. O gate continua
+   * bloqueando quando nada é reconciliado.
+   */
+  registrosIgnorados?: number;
   datasReferenciaEncontradas: string[];
   erros: string[];
   avisos: string[];

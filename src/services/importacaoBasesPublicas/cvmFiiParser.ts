@@ -219,7 +219,7 @@ export class AcumuladorCvmFiiIncremental {
                     // CC03.3 — item médio 8: Total_Numero_Cotistas NÃO é
                     // obrigatório — é estatística informativa; o registro
                     // continua válido sem ele (o parser preserva null).
-                    ['DIVIDEND_YIELD_MES', 'DY_MES', 'RENTABILIDADE_DIVIDEND_YIELD_MES']
+                    ['DIVIDEND_YIELD_MES', 'PERCENTUAL_DIVIDEND_YIELD_MES', 'DY_MES', 'RENTABILIDADE_DIVIDEND_YIELD_MES']
                   ]
                 : [
                     ['TOTAL_INVESTIDO', 'TOTAL_ATIVO'],
@@ -331,6 +331,7 @@ export class AcumuladorCvmFiiIncremental {
           ]);
           const dyMesRaw = obterColunaFlex(cols, idxMap, [
             'DIVIDEND_YIELD_MES',
+            'PERCENTUAL_DIVIDEND_YIELD_MES',
             'DY_MES',
             'RENTABILIDADE_DIVIDEND_YIELD_MES'
           ]);

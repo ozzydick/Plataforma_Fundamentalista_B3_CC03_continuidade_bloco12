@@ -227,6 +227,8 @@ export function avaliarGatesQualidadeImportacao(args: {
     reconhecido?: boolean;
     registrosAceitos?: number;
     registrosRejeitados?: number;
+    /** Componente não aproveitado: fora da base da taxa (ver types.ts). */
+    registrosIgnorados?: number;
   }>;
   totalRegistrosLidos: number;
   itensReconciliados: number;
@@ -554,6 +556,7 @@ export async function processarBasesPublicasParaPrevia(params: {
       let registrosLidosNoZip = 0;
       let registrosAceitosNoZip = 0;
       let registrosRejeitadosNoZip = 0;
+      let registrosIgnoradosNoZip = 0;
       const datasZip = new Set<string>();
 
       for (const entZip of entradasLegiveis) {
@@ -731,12 +734,25 @@ export async function processarBasesPublicasParaPrevia(params: {
             const arquivoRejeitadoPorColunas = errosNovos.some((e) =>
               e.includes('colunas obrigatórias')
             );
+            // Semântica do gate: componente interno fora do formato
+            // (colunas obrigatórias ausentes) é IGNORADO com motivo —
+            // não é registro corrompido e não pode bloquear a
+            // importação das demais fontes reconciliadas. Rejeitado do
+            // gate é só linha inválida de verdade (CNPJ/data inválidos).
+            // Se nada reconciliar, os outros gates bloqueiam.
+            const ignorados = arquivoRejeitadoPorColunas ? linhasDados : 0;
             const rejeitados = arquivoRejeitadoPorColunas
-              ? linhasDados
+              ? 0
               : Math.min(errosNovos.length, linhasDados);
+            if (arquivoRejeitadoPorColunas) {
+              avisosZip.push(
+                `Componente "${entZip.nomeArquivo}" ignorado (${linhasDados} linhas): colunas obrigatórias ausentes — os demais arquivos seguem para a prévia.`
+              );
+            }
             registrosLidosNoZip += linhasDados;
-            registrosAceitosNoZip += linhasDados - rejeitados;
+            registrosAceitosNoZip += linhasDados - rejeitados - ignorados;
             registrosRejeitadosNoZip += rejeitados;
+            registrosIgnoradosNoZip += ignorados;
           } else {
             errosZip.push(
               `Arquivo interno "${entZip.nomeArquivo}" em "${entrada.nomeArquivo}" não reconhecido como base B3 ou CVM.`
@@ -763,6 +779,7 @@ export async function processarBasesPublicasParaPrevia(params: {
         quantidadeRegistros: registrosAceitosNoZip,
         registrosAceitos: registrosAceitosNoZip,
         registrosRejeitados: registrosRejeitadosNoZip,
+        registrosIgnorados: registrosIgnoradosNoZip,
         datasReferenciaEncontradas: Array.from(datasZip).sort(),
         erros: errosZip,
         avisos: avisosZip
@@ -955,9 +972,15 @@ export async function processarBasesPublicasParaPrevia(params: {
           const arquivoRejeitadoPorColunas = errosNovos.some((e) =>
             e.includes('colunas obrigatórias')
           );
+          const ignoradosPlano = arquivoRejeitadoPorColunas ? linhasDados : 0;
           const rejeitadosPlano = arquivoRejeitadoPorColunas
-            ? linhasDados
+            ? 0
             : Math.min(errosNovos.length, linhasDados);
+          if (arquivoRejeitadoPorColunas) {
+            avisosPlano.push(
+              `Arquivo "${entrada.nomeArquivo}" ignorado (${linhasDados} linhas): colunas obrigatórias ausentes.`
+            );
+          }
           arquivosAnalisados.push({
             nomeArquivo: entrada.nomeArquivo,
             tamanhoBytes: fonteBinaria.tamanhoTotal,
@@ -967,9 +990,10 @@ export async function processarBasesPublicasParaPrevia(params: {
             codificacaoDetectada: resStream.codificacaoDetectada,
             tipoFonte: tipoFontePlano,
             reconhecido: true,
-            quantidadeRegistros: linhasDados,
-            registrosAceitos: linhasDados - rejeitadosPlano,
+            quantidadeRegistros: linhasDados - ignoradosPlano,
+            registrosAceitos: linhasDados - rejeitadosPlano - ignoradosPlano,
             registrosRejeitados: rejeitadosPlano,
+            registrosIgnorados: ignoradosPlano,
             datasReferenciaEncontradas: [],
             erros: errosPlano,
             avisos: avisosPlano

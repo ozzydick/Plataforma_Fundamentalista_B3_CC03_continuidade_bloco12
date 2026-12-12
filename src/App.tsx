@@ -170,6 +170,11 @@ export default function App() {
   // Modal de importação de Bases Públicas B3 + CVM (CC03.1.1)
   const [modalBasesPublicas, setModalBasesPublicas] =
     useState<EstadoModalBasesPublicas>(ESTADO_INICIAL_MODAL_BASES);
+  // Confirmação da importação: erro precisa aparecer DENTRO do modal e o
+  // clique precisa dar sinal imediato (12/12/2026: falha de quota virou
+  // toast atrás do modal e o botão parecia morto).
+  const [confirmandoImportacao, setConfirmandoImportacao] = useState(false);
+  const [erroConfirmacaoImportacao, setErroConfirmacaoImportacao] = useState<string | null>(null);
   const abortControllerBasesRef = useRef<AbortController | null>(null);
   // Competências baixadas pelo fluxo automático aguardando a confirmação da
   // prévia: o cabeçalho só afirma "Fundamentos: ..." após a gravação efetiva.
@@ -1063,6 +1068,8 @@ export default function App() {
   // automático: nada foi gravado, o cabeçalho não pode afirmá-las.
   const handleFecharModalBasesPublicas = () => {
     competenciasFundamentosPendentesRef.current = null;
+    setErroConfirmacaoImportacao(null);
+    setConfirmandoImportacao(false);
     setModalBasesPublicas((prev) => ({ ...prev, isOpen: false }));
   };
 
@@ -1385,19 +1392,27 @@ export default function App() {
     addToast('Relatório Oficial de Homologação 1.0.0-CC03.1.1 exportado em JSON!', 'sucesso');
   };
 
-  const handleConfirmarImportacaoBasesPublicas = () => {
-    if (!modalBasesPublicas.previa) return;
+  const handleConfirmarImportacaoBasesPublicas = async () => {
+    if (confirmandoImportacao) return;
+    const falharVisivel = (mensagem: string) => {
+      // Nunca silêncio: banner dentro do modal + toast (acima do modal).
+      setErroConfirmacaoImportacao(mensagem);
+      addToast(mensagem, 'erro');
+    };
+    if (!modalBasesPublicas.previa) {
+      falharVisivel('Nenhuma prévia carregada para confirmar. Gere a prévia novamente.');
+      return;
+    }
     if (!ServicePersistence.permiteGravacao()) {
-      addToast(
-        `Gravação bloqueada: Armazenamento no estado "${ServicePersistence.getStatusIntegridade()}".`,
-        'erro'
+      falharVisivel(
+        `Gravação bloqueada: Armazenamento no estado "${ServicePersistence.getStatusIntegridade()}". Nada foi gravado.`
       );
       return;
     }
 
     const payload = modalBasesPublicas.previa.payloadCompativelPersistencia;
     if (!payload) {
-      addToast('Prévia sem payload persistível. Gere uma nova prévia antes de confirmar.', 'erro');
+      falharVisivel('Prévia sem payload persistível. Gere uma nova prévia antes de confirmar.');
       return;
     }
 
@@ -1420,24 +1435,47 @@ export default function App() {
       permitirParcial = true;
     }
 
-    const res = ServiceImportacaoBasesPublicas.confirmarImportacaoPrevia(
-      modalBasesPublicas.previa,
-      { permitirParcial }
-    );
+    // Sinal imediato do clique e chance de pintar antes do trabalho pesado
+    // síncrono (965 fichas + histórico).
+    setErroConfirmacaoImportacao(null);
+    setConfirmandoImportacao(true);
+    await new Promise((resolve) => setTimeout(resolve, 30));
+
+    let res: ReturnType<typeof ServiceImportacaoBasesPublicas.confirmarImportacaoPrevia>;
+    try {
+      res = ServiceImportacaoBasesPublicas.confirmarImportacaoPrevia(
+        modalBasesPublicas.previa,
+        { permitirParcial }
+      );
+    } catch (err: any) {
+      setConfirmandoImportacao(false);
+      falharVisivel(
+        `Falha ao confirmar a importação: ${err?.message || String(err)}. Nada foi gravado; seus dados anteriores estão intactos.`
+      );
+      return;
+    }
 
     if (!res.success) {
-      addToast(res.error || 'Falha ao confirmar importação das bases públicas.', 'erro');
+      setConfirmandoImportacao(false);
+      falharVisivel(
+        `${res.error || 'Falha ao confirmar importação das bases públicas.'} Nada foi gravado; seus dados anteriores estão intactos.`
+      );
       return;
     }
 
     const estadoAtualizado = ServicePersistence.carregarEstado();
     setBiblioteca(estadoAtualizado.biblioteca);
-    registrarOtimoCompraEAvisar(
-      estadoAtualizado.biblioteca,
-      estadoAtualizado.fichasFinanceiras || {},
-      mercadoAgregados,
-      'confirmar os fundamentos'
-    );
+    try {
+      registrarOtimoCompraEAvisar(
+        estadoAtualizado.biblioteca,
+        estadoAtualizado.fichasFinanceiras || {},
+        mercadoAgregados,
+        'confirmar os fundamentos'
+      );
+    } catch {
+      // A gravação já aconteceu; falha no aviso de oportunidades não pode
+      // prender o modal nem esconder o sucesso.
+    }
 
     // Só agora, com a gravação efetiva, o cabeçalho pode afirmar as
     // competências dos fundamentos automáticos.
@@ -1463,6 +1501,8 @@ export default function App() {
       }
     }
 
+    setConfirmandoImportacao(false);
+    setErroConfirmacaoImportacao(null);
     setModalBasesPublicas({
       isOpen: false,
       carregando: false,
@@ -2445,7 +2485,8 @@ export default function App() {
   return (
     <div className="min-h-screen flex flex-col font-sans antialiased bg-[#0b0e17] text-[#f8fafc]">
       {/* TOAST NOTIFICATIONS */}
-      <div className="fixed top-4 right-4 z-50 flex flex-col gap-2 max-w-sm pointer-events-none">
+      {/* z-[100]: acima dos modais (z-50) — toast de erro nunca atrás do modal */}
+      <div className="fixed top-4 right-4 z-[100] flex flex-col gap-2 max-w-sm pointer-events-none">
         {toasts.map((t) => (
           <div
             key={t.id}
@@ -5727,6 +5768,13 @@ export default function App() {
               </div>
             )}
 
+            {erroConfirmacaoImportacao && (
+              <div className="p-3 rounded-xl border border-sinal-ruim-borda bg-sinal-ruim-fundo text-xs text-sinal-ruim-texto" role="alert">
+                <strong className="block mb-1">Não foi possível confirmar — nada foi gravado</strong>
+                <span className="block">{erroConfirmacaoImportacao}</span>
+              </div>
+            )}
+
             <div className="flex justify-between items-center pt-3 border-t border-slate-800">
               <span className="text-[11px] text-slate-400">
                 A Biblioteca e as Fichas Financeiras permanecem intocadas até que você clique em Confirmar Importação.
@@ -5741,11 +5789,11 @@ export default function App() {
                 </button>
                 <button
                   type="button"
-                  disabled={!modalBasesPublicas.previa?.podeConfirmarImportacao}
+                  disabled={!modalBasesPublicas.previa?.podeConfirmarImportacao || confirmandoImportacao}
                   onClick={handleConfirmarImportacaoBasesPublicas}
                   className="px-4 py-2 text-xs font-bold rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-white transition cursor-pointer shadow-lg shadow-emerald-900/30"
                 >
-                  {modalBasesPublicas.previa?.payloadCompativelPersistencia && (
+                  {confirmandoImportacao ? 'Gravando fichas…' : modalBasesPublicas.previa?.payloadCompativelPersistencia && (
                     modalBasesPublicas.previa.payloadCompativelPersistencia.rejeitados > 0 ||
                     (modalBasesPublicas.previa.payloadCompativelPersistencia.conflitos || 0) > 0 ||
                     (modalBasesPublicas.previa.payloadCompativelPersistencia.duplicidades || []).some((item) => item.conflito)

@@ -540,7 +540,20 @@ export const ServicePersistence = {
         const historicoFichas: FichaHistoricoItem[] = [];
         if (Array.isArray(unified.historicoFichas)) {
           for (const h of unified.historicoFichas) {
-            if (h && typeof h === 'object' && h.ticker && h.dados) {
+            if (h && typeof h === 'object' && h.ticker && (h.dados || h.snapshot)) {
+              // Forma compacta persistida não traz `dados` (duplicava o
+              // snapshot); reconstrói a partir do snapshot na leitura.
+              if (!h.dados && h.snapshot) {
+                const snap = h.snapshot;
+                h.dados =
+                  snap.dadosAcao ||
+                  (snap.dadosFII
+                    ? snap.dadosFII.tijolo || snap.dadosFII.papel || snap.dadosFII.outros
+                    : null) ||
+                  snap.dadosFIAGRO ||
+                  snap.dados ||
+                  {};
+              }
               historicoFichas.push(h);
             }
           }
@@ -848,6 +861,37 @@ export const ServicePersistence = {
         }
       }
 
+      // Compactação da forma persistida (12/12/2026): `indicadores` é dado
+      // DERIVADO (recalculável por calcularIndicadoresFicha) e verboso
+      // (fórmula/mensagem por indicador). Persisti-lo em 1.395 fichas e em
+      // cada snapshot do histórico fazia o estado pós-confirmação de
+      // fundamentos (965 fichas + 1.930 snapshots) passar de 7,5 MB de JSON
+      // e estourar a quota do localStorage: a gravação falhava, o rollback
+      // restaurava tudo e o botão Confirmar parecia não fazer nada.
+      // A forma em memória não muda; só o que vai para o disco é compacto.
+      const fichasCompactas = estado.fichasFinanceiras
+        ? Object.fromEntries(
+            Object.entries(estado.fichasFinanceiras).map(([tick, ficha]) => {
+              if (!ficha || typeof ficha !== 'object' || !('indicadores' in ficha)) {
+                return [tick, ficha];
+              }
+              const { indicadores: _derivado, ...semIndicadores } = ficha;
+              return [tick, semIndicadores];
+            })
+          )
+        : estado.fichasFinanceiras;
+      const historicoCompacto = estado.historicoFichas?.map((item) => {
+        if (!item || typeof item !== 'object') return item;
+        // `dados` é subconjunto de `snapshot` (dadosAcao/dadosFII/dadosFIAGRO):
+        // persistir os dois duplicava cada snapshot. Na leitura, `dados` é
+        // reconstruído a partir do snapshot (ver carregarEstado).
+        const { dados: _duplicado, ...semDados } = item as typeof item & { dados?: unknown };
+        const snap = item.snapshot;
+        if (!snap || typeof snap !== 'object' || !('indicadores' in snap)) return semDados;
+        const { indicadores: _derivado, ...snapshotSemIndicadores } = snap;
+        return { ...semDados, snapshot: snapshotSemIndicadores };
+      });
+
       const unified: UnifiedPlatformState = {
         app: 'Plataforma Fundamentalista B3',
         schemaVersion: 1,
@@ -855,8 +899,8 @@ export const ServicePersistence = {
         updatedAt: new Date().toISOString(),
         biblioteca: estado.biblioteca,
         carteira: estado.carteira,
-        fichasFinanceiras: estado.fichasFinanceiras,
-        historicoFichas: estado.historicoFichas,
+        fichasFinanceiras: fichasCompactas as typeof estado.fichasFinanceiras,
+        historicoFichas: historicoCompacto as typeof estado.historicoFichas,
         lotesImportacao: estado.lotesImportacao,
         vinculosManuais,
         catalogoB3
@@ -872,9 +916,12 @@ export const ServicePersistence = {
         const bibJson = JSON.stringify(estado.biblioteca);
         const cartJson = JSON.stringify(estado.carteira);
         safeSetItem(LEGACY_KEY_BIB, bibJson);
-        safeSetItem(LEGACY_KEY_CAMADA_BIB, bibJson);
         safeSetItem(LEGACY_KEY_CART, cartJson);
-        safeSetItem(LEGACY_KEY_CAMADA_CART, cartJson);
+        // As chaves "camada" eram cópias idênticas das legadas (só leitura de
+        // reserva quando a legada falta): gravá-las duplicava ~260 KB e
+        // consumia quota à toa. Remove as cópias antigas para liberar espaço.
+        safeRemoveItem(LEGACY_KEY_CAMADA_BIB);
+        safeRemoveItem(LEGACY_KEY_CAMADA_CART);
       } catch (errSync) {
         console.warn('[Persistência B3] Aviso ao sincronizar chaves legadas:', errSync);
       }

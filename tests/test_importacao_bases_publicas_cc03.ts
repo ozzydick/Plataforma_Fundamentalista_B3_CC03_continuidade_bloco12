@@ -298,9 +298,11 @@ async function runTests() {
   );
 
   assert(
-    ciaBbas?.contasConsolidado.every((c) => c.ordemExerc === 'ÚLTIMO'),
+    ciaBbas?.contasConsolidado.every(
+      (c) => c.ordemExerc === 'ÚLTIMO' || (c.ordemExerc === 'PENÚLTIMO' && c.cdConta.startsWith('3.'))
+    ),
     'T10',
-    'Seleção exclusiva de ORDEM_EXERC = ÚLTIMO (descartando PENÚLTIMO)'
+    'ÚLTIMO é a base; PENÚLTIMO só da DRE (crescimento receita/lucro do painel)'
   );
 
   assert(

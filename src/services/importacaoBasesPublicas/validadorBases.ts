@@ -1718,6 +1718,54 @@ export async function processarBasesPublicasParaPrevia(params: {
         dividaLiquida: bundle.dfp
           ? dividaLiquidaNormalizada?.valorNormalizado ?? null
           : fichaBase.dadosAcao?.dividaLiquida ?? null,
+        lucroBruto: bundle.dfp
+          ? bundle.dfp.cia.indicadoresExtraidos.lucroBruto.valorNormalizado
+          : fichaBase.dadosAcao?.lucroBruto ?? null,
+        ebit: bundle.dfp
+          ? bundle.dfp.cia.indicadoresExtraidos.ebit.valorNormalizado
+          : fichaBase.dadosAcao?.ebit ?? null,
+        ativoTotal: bundle.dfp
+          ? bundle.dfp.cia.indicadoresExtraidos.ativoTotal.valorNormalizado
+          : fichaBase.dadosAcao?.ativoTotal ?? null,
+        caixaEquivalentes: bundle.dfp
+          ? bundle.dfp.cia.indicadoresExtraidos.caixaEquivalentes.valorNormalizado
+          : fichaBase.dadosAcao?.caixaEquivalentes ?? null,
+        dividaBruta: bundle.dfp
+          ? bundle.dfp.cia.indicadoresExtraidos.dividaBruta.valorNormalizado
+          : fichaBase.dadosAcao?.dividaBruta ?? null,
+        dividaCurtoPrazo: bundle.dfp
+          ? bundle.dfp.cia.indicadoresExtraidos.dividaCurtoPrazo.valorNormalizado
+          : fichaBase.dadosAcao?.dividaCurtoPrazo ?? null,
+        dividaLongoPrazo: bundle.dfp
+          ? bundle.dfp.cia.indicadoresExtraidos.dividaLongoPrazo.valorNormalizado
+          : fichaBase.dadosAcao?.dividaLongoPrazo ?? null,
+        ativoCirculante: bundle.dfp
+          ? bundle.dfp.cia.indicadoresExtraidos.ativoCirculante.valorNormalizado
+          : fichaBase.dadosAcao?.ativoCirculante ?? null,
+        passivoCirculante: bundle.dfp
+          ? bundle.dfp.cia.indicadoresExtraidos.passivoCirculante.valorNormalizado
+          : fichaBase.dadosAcao?.passivoCirculante ?? null,
+        receitaLiquidaAnterior: bundle.dfp
+          ? bundle.dfp.cia.indicadoresExtraidos.receitaLiquidaAnterior.valorNormalizado
+          : fichaBase.dadosAcao?.receitaLiquidaAnterior ?? null,
+        lucroLiquidoAnterior: bundle.dfp
+          ? bundle.dfp.cia.indicadoresExtraidos.lucroLiquidoAnterior.valorNormalizado
+          : fichaBase.dadosAcao?.lucroLiquidoAnterior ?? null,
+        quantidadeAcoesCirculacao: bundle.dfp
+          ? (() => {
+              const cc = bundle.dfp.cia.composicaoCapital;
+              if (!cc || cc.qtdTotalAcaoCapitalIntegralizado === null ||
+                  cc.qtdTotalAcaoTesouraria === null) return null;
+              const q = cc.qtdTotalAcaoCapitalIntegralizado - cc.qtdTotalAcaoTesouraria;
+              return q > 0 ? q : null;
+            })()
+          : fichaBase.dadosAcao?.quantidadeAcoesCirculacao ?? null,
+        fonteQuantidadeAcoes: bundle.dfp
+          ? bundle.dfp.cia.composicaoCapital &&
+            bundle.dfp.cia.composicaoCapital.qtdTotalAcaoTesouraria !== null
+            ? 'DFP CVM — composição do capital (total integralizado − tesouraria)'
+            : null
+          : fichaBase.dadosAcao?.fonteQuantidadeAcoes ?? null,
         // Recomendações finais — FCO/CAPEX/FCL da DFP (null = não extraído).
         // A origem auditável fica em fonteFluxoCaixa para a tela do DCF exibir.
         fluxoCaixaOperacional: bundle.dfp
@@ -1745,6 +1793,7 @@ export async function processarBasesPublicasParaPrevia(params: {
       if (modFii === 'tijolo') {
         fichaBase.dadosFII = {
           modalidade: 'tijolo',
+          segmentoAtuacao: segmentoAtuacaoFii,
           tijolo: {
             ...(fichaBase.dadosFII?.tijolo || {
               valorPatrimonialCota: null,
@@ -1763,6 +1812,7 @@ export async function processarBasesPublicasParaPrevia(params: {
       } else if (modFii === 'papel') {
         fichaBase.dadosFII = {
           modalidade: 'papel',
+          segmentoAtuacao: segmentoAtuacaoFii,
           papel: {
             ...(fichaBase.dadosFII?.papel || {
               valorPatrimonialCota: null,
@@ -1781,6 +1831,7 @@ export async function processarBasesPublicasParaPrevia(params: {
       } else {
         fichaBase.dadosFII = {
           modalidade: modFii,
+          segmentoAtuacao: segmentoAtuacaoFii,
           outros: {
             valorPatrimonialCota: novoVpa,
             cotacao: ativoProposto.cotacao,
@@ -1791,7 +1842,7 @@ export async function processarBasesPublicasParaPrevia(params: {
       }
     } else if (classeFinal === 'FIAGRO') {
       const tipoFg =
-        fichaBase.dadosFIAGRO?.tipoFiagro || vinc.tipoFiagroConfirmado || ('Misto' as any);
+        fichaBase.dadosFIAGRO?.tipoFiagro || vinc.tipoFiagroConfirmado || ('Não classificado' as const);
       const plFg = bundle.fiagro
         ? patrimonioLiquidoNormalizado?.valorNormalizado ?? null
         : fichaBase.dadosFIAGRO?.patrimonioLiquido ?? null;

@@ -101,8 +101,8 @@ export const ORIGEM_CATALOGO_B3 =
   'Catálogo B3/CVM — identidade oficial (aguardando importação das bases)';
 
 /**
- * Ativos do catálogo completo (todas as ações e FIIs listados + SNAG11
- * preservado) apenas com identidade: cotação 0 = ausente (nunca preço real)
+ * Ativos do catálogo completo (ações, FIIs e FIAGROs listados) apenas
+ * com identidade: cotação 0 = ausente (nunca preço real)
  * e LPA/VPA/DPA nulos. Valores só entram por importação das bases oficiais
  * ou edição manual — nenhum número é inventado no seed.
  */
@@ -140,17 +140,35 @@ export function validarEstadoCatalogoB3(raw: unknown): EstadoCatalogoB3 | undefi
  * Acrescenta à biblioteca os ativos do catálogo que faltam, sem apagar,
  * duplicar ou sobrescrever nenhum ativo existente (dados/importações do
  * usuário vencem sempre) e sem ressuscitar tickers excluídos pelo usuário.
+ * Se o catálogo oficial comprovar que um ticker existente é FIAGRO e ele
+ * estiver cadastrado em outra classe (ex.: FII), só a classe é corrigida —
+ * cotação, nome, LPA/VPA/DPA e demais dados são preservados.
  */
 export function mesclarCatalogoB3(
   biblioteca: AtivoFundamentalista[],
   excluidos: string[] = []
-): { biblioteca: AtivoFundamentalista[]; adicionados: number } {
-  const existentes = new Set(biblioteca.map((a) => a.ticker.toUpperCase().trim()));
+): { biblioteca: AtivoFundamentalista[]; adicionados: number; reclassificados: number } {
+  const catalogo = ativosCatalogoB3();
+  const classeCatalogo = new Map(catalogo.map((a) => [a.ticker, a.classe]));
+  let reclassificados = 0;
+  const corrigida = biblioteca.map((a) => {
+    const oficial = classeCatalogo.get(a.ticker.toUpperCase().trim());
+    if (oficial === 'FIAGRO' && a.classe !== 'FIAGRO') {
+      reclassificados++;
+      return { ...a, classe: 'FIAGRO' as const };
+    }
+    return a;
+  });
+  const existentes = new Set(corrigida.map((a) => a.ticker.toUpperCase().trim()));
   const excl = new Set(excluidos.map((t) => t.toUpperCase().trim()));
-  const faltantes = ativosCatalogoB3().filter(
+  const faltantes = catalogo.filter(
     (a) => !existentes.has(a.ticker) && !excl.has(a.ticker)
   );
-  return { biblioteca: [...biblioteca, ...faltantes], adicionados: faltantes.length };
+  return {
+    biblioteca: [...corrigida, ...faltantes],
+    adicionados: faltantes.length,
+    reclassificados
+  };
 }
 
 // Fallback funcional em memória

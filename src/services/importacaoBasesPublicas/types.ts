@@ -246,6 +246,12 @@ export interface DemonstrativoCompanhiaDfpCvm {
     fluxoCaixaOperacional: ValorNormalizadoAuditavel<number | null>;
     capex: ValorNormalizadoAuditavel<number | null>;
     fluxoCaixaLivre: ValorNormalizadoAuditavel<number | null>;
+    dividaCurtoPrazo: ValorNormalizadoAuditavel<number | null>;
+    dividaLongoPrazo: ValorNormalizadoAuditavel<number | null>;
+    ativoCirculante: ValorNormalizadoAuditavel<number | null>;
+    passivoCirculante: ValorNormalizadoAuditavel<number | null>;
+    receitaLiquidaAnterior: ValorNormalizadoAuditavel<number | null>;
+    lucroLiquidoAnterior: ValorNormalizadoAuditavel<number | null>;
   };
   avisos: string[];
 }

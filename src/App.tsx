@@ -63,6 +63,12 @@ import {
   formatarDataBr,
   type RespostaCotacoes
 } from './services/cotacoesAutomaticas';
+import {
+  montarPainelAcao,
+  montarPainelFundo,
+  type AgregadoMercado,
+  type PainelFundamentalista
+} from './services/painelFundamentalista';
 
 Chart.register(...registerables);
 
@@ -229,6 +235,16 @@ export default function App() {
   // Catálogo completo tem mais de mil ativos: renderiza em lotes de 100.
   const [limiteBiblioteca, setLimiteBiblioteca] = useState<number>(100);
   const [atualizandoCotacoes, setAtualizandoCotacoes] = useState<boolean>(false);
+  const [atualizandoFundamentos, setAtualizandoFundamentos] = useState<boolean>(false);
+  const [ultimaFundamentos, setUltimaFundamentos] = useState<string>(() => {
+    try { return localStorage.getItem('b3_ultima_fundamentos') || ''; } catch { return ''; }
+  });
+  const [mercadoAgregados, setMercadoAgregados] = useState<Record<string, AgregadoMercado>>(() => {
+    try {
+      const bruto = localStorage.getItem('b3_mercado_agregados');
+      return bruto ? (JSON.parse(bruto).ativos ?? {}) : {};
+    } catch { return {}; }
+  });
 
   // --- CARTEIRA FORM STATE ---
   const [cartTickerInput, setCartTickerInput] = useState<string>('');
@@ -406,6 +422,12 @@ export default function App() {
         });
       } else {
         setDcfDfp(null);
+      }
+      if (da && da.quantidadeAcoesCirculacao) {
+        setValDcfAcoes(String(da.quantidadeAcoesCirculacao));
+      }
+      if (da && da.dividaLiquida !== null && da.dividaLiquida !== undefined) {
+        setValDcfDivida(String(da.dividaLiquida));
       }
     } catch {
       setDcfDfp(null);
@@ -672,6 +694,54 @@ export default function App() {
       );
     } finally {
       setAtualizandoCotacoes(false);
+    }
+  };
+
+  // Fundamentos automáticos: busca DFP + informes FII/FIAGRO direto da CVM
+  // via /api/fundamentos e abre a MESMA prévia da importação manual
+  // (reconciliação por ISIN/CNPJ, associações manuais, confirmação).
+  // Também atualiza os agregados de mercado (liquidez/volatilidade).
+  const handleAtualizarFundamentos = async () => {
+    if (atualizandoFundamentos) return;
+    setAtualizandoFundamentos(true);
+    try {
+      const entradas: EntradaArquivoImportacaoPublica[] = [];
+      const competencias: string[] = [];
+      for (const tipo of ['dfp', 'fii', 'fiagro'] as const) {
+        const resp = await fetch(`/api/fundamentos?tipo=${tipo}`);
+        if (!resp.ok) {
+          const corpo = await resp.json().catch(() => null);
+          throw new Error(corpo?.erro || `Não foi possível buscar ${tipo} na CVM agora.`);
+        }
+        const blob = await resp.blob();
+        if (blob.size < 100) throw new Error(`Arquivo de ${tipo} da CVM veio vazio/inválido.`);
+        const disp = resp.headers.get('Content-Disposition') || '';
+        const nome = /filename="([^"]+)"/.exec(disp)?.[1] || `${tipo}.zip`;
+        competencias.push(resp.headers.get('X-Competencia') || tipo);
+        entradas.push({ nomeArquivo: nome, arquivoBlob: blob });
+      }
+      try {
+        const respMercado = await fetch('/api/mercado');
+        if (respMercado.ok) {
+          const corpo = await respMercado.json();
+          if (corpo && corpo.ativos) {
+            setMercadoAgregados(corpo.ativos);
+            try { localStorage.setItem('b3_mercado_agregados', JSON.stringify(corpo)); } catch { /* quota */ }
+          }
+        }
+      } catch { /* mercado é complementar; fundamentos seguem */ }
+      const rotulo = competencias.join(' · ');
+      setUltimaFundamentos(rotulo);
+      try { localStorage.setItem('b3_ultima_fundamentos', rotulo); } catch { /* ignora */ }
+      addToast(`Fundamentos baixados da CVM (${rotulo}). Confira a prévia e confirme para aplicar.`, 'sucesso');
+      await executarFluxoStreamingBasesPublicas(entradas, 'reconciliados');
+    } catch (e: any) {
+      addToast(
+        `${e?.message || 'Não foi possível atualizar os fundamentos.'} Seus dados atuais foram mantidos; a importação manual continua disponível.`,
+        'erro'
+      );
+    } finally {
+      setAtualizandoFundamentos(false);
     }
   };
 
@@ -1938,6 +2008,98 @@ export default function App() {
   const fiiVeredito = fiiAtivoSelecionado ? vereditoFundo(fiiIndicadores) : null;
   const fiagroVeredito = fiagroAtivoSelecionado ? vereditoFundo(fiagroIndicadores) : null;
 
+  // Painel fundamentalista completo + situação do ativo (destaque).
+  const fichasAtuaisPainel = (() => {
+    try { return ServicePersistence.carregarEstado().fichasFinanceiras || {}; } catch { return {}; }
+  })();
+  const ativoValuation = biblioteca.find((a) => a.ticker === valSelectedTicker);
+  const painelAcao = ativoValuation
+    ? montarPainelAcao({
+        ativo: ativoValuation,
+        ficha: fichasAtuaisPainel[ativoValuation.ticker],
+        biblioteca,
+        mercado: mercadoAgregados[ativoValuation.ticker] ?? null,
+        margens: {
+          graham: valResult.classificacaoMargemGraham,
+          bazin: valResult.classificacaoMargemBazin,
+          dcf: valResult.dcf?.classificacaoMargem ?? 'inaplicavel'
+        }
+      })
+    : null;
+  const painelFii = fiiAtivoSelecionado
+    ? montarPainelFundo({ ativo: fiiAtivoSelecionado, ficha: fichasAtuaisPainel[fiiAtivoSelecionado.ticker], biblioteca, fichas: fichasAtuaisPainel, mercado: mercadoAgregados[fiiAtivoSelecionado.ticker] ?? null })
+    : null;
+  const painelFiagro = fiagroAtivoSelecionado
+    ? montarPainelFundo({ ativo: fiagroAtivoSelecionado, ficha: fichasAtuaisPainel[fiagroAtivoSelecionado.ticker], biblioteca, fichas: fichasAtuaisPainel, mercado: mercadoAgregados[fiagroAtivoSelecionado.ticker] ?? null })
+    : null;
+
+  const renderPainelFundamentalista = (painel: PainelFundamentalista, competencia: string) => {
+    const cores: Record<string, string> = {
+      'Favorável': 'border-emerald-500/60 bg-emerald-950/30 text-emerald-200',
+      'Neutra': 'border-slate-600 bg-slate-800/60 text-slate-200',
+      'Cautela': 'border-amber-500/60 bg-amber-950/30 text-amber-200',
+      'Desfavorável': 'border-rose-500/60 bg-rose-950/30 text-rose-200',
+      'Análise incompleta': 'border-sky-500/60 bg-sky-950/30 text-sky-200'
+    };
+    const seloItem = (situacao: string) =>
+      situacao === 'ok' ? 'selo-sinal-ok' : situacao === 'atencao' ? 'selo-sinal-atencao'
+      : situacao === 'alerta' ? 'selo-sinal-ruim' : 'selo-sinal-neutro';
+    return (
+      <div className="space-y-4">
+        <div className={`rounded-2xl border p-4 ${cores[painel.situacao.classificacao]}`}>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-sm font-bold uppercase tracking-wider">Situação do ativo</h2>
+            <span className="text-base font-extrabold">{painel.situacao.classificacao}</span>
+          </div>
+          <p className="text-[11px] opacity-80 mt-1">
+            Dados: {competencia}. Diagnóstico dos critérios do sistema — não é recomendação de compra/venda.
+          </p>
+          {painel.situacao.favoraveis.length > 0 && (
+            <p className="text-xs mt-2"><strong>A favor:</strong> {painel.situacao.favoraveis.join(' ')}</p>
+          )}
+          {painel.situacao.atencao.length > 0 && (
+            <p className="text-xs mt-1"><strong>Pontos de atenção:</strong> {painel.situacao.atencao.join(' ')}</p>
+          )}
+          {painel.situacao.faltando.length > 0 && (
+            <p className="text-xs mt-1"><strong>Falta para completar:</strong> {painel.situacao.faltando.join('; ')}.</p>
+          )}
+          <p className="text-[10px] opacity-70 mt-2 leading-relaxed">{painel.situacao.regras}</p>
+        </div>
+        {painel.blocos.map((bloco) => (
+          <div key={bloco.titulo} className="card-bg p-4 rounded-2xl border border-slate-800">
+            <h3 className="text-xs font-bold text-white uppercase tracking-wider mb-3">{bloco.titulo}</h3>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              {bloco.itens.map((it) => (
+                <div key={it.nome} className="bg-[#0b0e17] rounded-xl border border-slate-800 px-3 py-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-bold text-white">{it.nome}</span>
+                    <span className={`selo-sinal ${seloItem(it.situacao)}`}>
+                      {it.situacao === 'ok' ? 'OK' : it.situacao === 'atencao' ? 'Atenção' : it.situacao === 'alerta' ? 'Alerta' : it.situacao === 'na' ? 'Não comparável' : 'Sem dado'}
+                    </span>
+                  </div>
+                  <div className="text-sm font-bold text-white mt-1">{it.formatado}</div>
+                  <p className="text-[11px] text-slate-400 mt-1">{it.formula}</p>
+                  <p className="text-[11px] text-slate-500 mt-0.5">{it.leitura}</p>
+                </div>
+              ))}
+            </div>
+          </div>
+        ))}
+        <div className="card-bg p-4 rounded-2xl border border-slate-800">
+          <h3 className="text-xs font-bold text-white uppercase tracking-wider mb-3">{painel.comparativoRotulo}</h3>
+          <div className="space-y-2">
+            {painel.comparativo.map((c) => (
+              <p key={c.multiplo} className="text-xs text-slate-300">
+                <strong className="text-white">{c.multiplo}:</strong> {c.leitura}
+                {c.excluidos > 0 ? ` (${c.excluidos} par(es) sem múltiplo válido fora da mediana.)` : ''}
+              </p>
+            ))}
+          </div>
+        </div>
+      </div>
+    );
+  };
+
   // --- TELA DE ASSOCIAÇÃO MANUAL DE PENDÊNCIAS ---
   // Conteúdo da sub-aba "Associações manuais" do modal de bases públicas.
   // Usado tanto com prévia (lista as pendências desta importação) quanto sem
@@ -2426,6 +2588,12 @@ export default function App() {
                 </div>
               </div>
             </div>
+
+            {painelAcao && ativoValuation &&
+              renderPainelFundamentalista(
+                painelAcao,
+                `cotação ${ativoValuation.cotacaoData ? formatarDataBr(ativoValuation.cotacaoData) : 'sem data'} · fundamentos ${ultimaFundamentos || 'ainda não atualizados'}${painelAcao.setor ? ` · setor ${painelAcao.setor}` : ''}`
+              )}
 
             {/* VEREDITO — preço vs. valor estimado, num relance (CC03.4).
                 Síntese dos modelos já calculados; não é recomendação de compra.
@@ -3085,6 +3253,7 @@ export default function App() {
                         Indicadores calculados —{' '}
                         {fiiModalidade === 'tijolo' ? 'FII de Tijolo' : 'FII de Papel'}
                       </h3>
+                      {painelFii && renderPainelFundamentalista(painelFii, `fundamentos ${ultimaFundamentos || 'ainda não atualizados'}`)}
                       {renderListaIndicadores(fiiIndicadores)}
                     </div>
                   </>
@@ -3222,6 +3391,7 @@ export default function App() {
                       <h3 className="text-xs font-bold text-white uppercase tracking-wider mb-2">
                         Indicadores calculados
                       </h3>
+                      {painelFiagro && renderPainelFundamentalista(painelFiagro, `fundamentos ${ultimaFundamentos || 'ainda não atualizados'}`)}
                       {renderListaIndicadores(fiagroIndicadores)}
                     </div>
                   </>
@@ -3285,6 +3455,7 @@ export default function App() {
                 {ultimaDataCotacao(biblioteca)
                   ? `Cotações do pregão de ${formatarDataBr(ultimaDataCotacao(biblioteca)!)} (fechamento, não é tempo real)`
                   : 'Cotações ainda não atualizadas (fechamento do último pregão, não é tempo real)'}
+                {ultimaFundamentos ? ` · Fundamentos: ${ultimaFundamentos}` : ' · Fundamentos ainda não atualizados'}
               </span>
               {/* Correção #1: Contador real e dinâmico, sem texto falso de 168 ativos */}
               <div className="flex flex-wrap items-center gap-3">
@@ -3308,6 +3479,16 @@ export default function App() {
                 >
                   <span>↻</span>
                   <span>{atualizandoCotacoes ? 'Atualizando…' : 'Atualizar cotações'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleAtualizarFundamentos}
+                  disabled={atualizandoFundamentos}
+                  className="bg-emerald-700 hover:bg-emerald-600 disabled:opacity-60 text-white text-xs font-bold px-3.5 py-2 rounded-xl transition cursor-pointer flex items-center gap-1.5 shadow-md shadow-emerald-950/50"
+                  title="Busca DFP e informes FII/FIAGRO direto da CVM e abre a prévia para você confirmar. Também atualiza liquidez/volatilidade do COTAHIST."
+                >
+                  <span>↻</span>
+                  <span>{atualizandoFundamentos ? 'Buscando na CVM…' : 'Atualizar fundamentos'}</span>
                 </button>
                 <button
                   type="button"

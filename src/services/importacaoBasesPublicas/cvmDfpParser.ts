@@ -208,7 +208,9 @@ export function extrairFluxoCaixaDfp(
   fluxoCaixaLivre: ValorNormalizadoAuditavel<number | null>;
 } {
   const temConsolidado = contasConsolidado.length > 0;
-  const contasBase = temConsolidado ? contasConsolidado : contasIndividual;
+  const contasBase = (temConsolidado ? contasConsolidado : contasIndividual).filter(
+    (c) => c.ordemExerc !== 'PENÚLTIMO'
+  );
   const tipoPreferencial = temConsolidado ? 'CONSOLIDADO' : 'INDIVIDUAL';
   const fonteLabel = `CVM DFP (${tipoPreferencial} v${versao})`;
 
@@ -375,7 +377,9 @@ function extrairIndicadoresCompanhiaDfp(
   avisos: string[];
 } {
   const temConsolidado = contasConsolidado.length > 0;
-  const contasBase = temConsolidado ? contasConsolidado : contasIndividual;
+  const todasContas = temConsolidado ? contasConsolidado : contasIndividual;
+  const contasBase = todasContas.filter((c) => c.ordemExerc !== 'PENÚLTIMO');
+  const contasAnteriores = todasContas.filter((c) => c.ordemExerc === 'PENÚLTIMO');
   const tipoPreferencial: 'CONSOLIDADO' | 'INDIVIDUAL' = temConsolidado ? 'CONSOLIDADO' : 'INDIVIDUAL';
   const fonteLabel = `CVM DFP (${tipoPreferencial} v${versao})`;
   const avisos: string[] = [];
@@ -629,6 +633,22 @@ function extrairIndicadoresCompanhiaDfp(
   ]);
   const proventosDfc = converterConta('proventosDfc', contaProventosDfc, false);
 
+  const contaAtivoCirculante = localizarContaValidada(contasBase, [
+    { contextoGrupo: 'BPA', codigosExatos: ['1.01'], palavrasChaveDescricao: ['ativo circulante'] }
+  ]);
+  const contaPassivoCirculante = localizarContaValidada(contasBase, [
+    { contextoGrupo: 'BPP', codigosExatos: ['2.01'], palavrasChaveDescricao: ['passivo circulante'] }
+  ]);
+  const contaReceitaAnterior = localizarContaValidada(contasAnteriores, [
+    { contextoGrupo: 'DRE', codigosExatos: ['3.01'], palavrasChaveDescricao: [
+      'receita de venda', 'receitas da intermediacao financeira', 'receita liquida', 'receitas operacionais'] }
+  ]);
+  const contaLucroAnterior = localizarContaValidada(contasAnteriores, [
+    { contextoGrupo: 'DRE', codigosExatos: ['3.11.01', '3.11', '3.09', '3.13'], palavrasChaveDescricao: [
+      'atribuido aos socios da empresa controladora', 'lucro/prejuizo consolidado do periodo',
+      'lucro/prejuizo do periodo', 'lucro liquido do periodo'], exigeValorPorAcao: false }
+  ]);
+
   // Recomendações finais — FCO/CAPEX/FCL para o DCF (contas 6.01 e 6.02).
   const fluxoCaixa = extrairFluxoCaixaDfp(contasConsolidado, contasIndividual, dtRefer, versao);
 
@@ -651,7 +671,13 @@ function extrairIndicadoresCompanhiaDfp(
       proventosDfc,
       fluxoCaixaOperacional: fluxoCaixa.fluxoCaixaOperacional,
       capex: fluxoCaixa.capex,
-      fluxoCaixaLivre: fluxoCaixa.fluxoCaixaLivre
+      fluxoCaixaLivre: fluxoCaixa.fluxoCaixaLivre,
+      dividaCurtoPrazo: converterConta('dividaCurtoPrazo', contaDivCurto),
+      dividaLongoPrazo: converterConta('dividaLongoPrazo', contaDivLongo),
+      ativoCirculante: converterConta('ativoCirculante', contaAtivoCirculante),
+      passivoCirculante: converterConta('passivoCirculante', contaPassivoCirculante),
+      receitaLiquidaAnterior: converterConta('receitaLiquidaAnterior', contaReceitaAnterior),
+      lucroLiquidoAnterior: converterConta('lucroLiquidoAnterior', contaLucroAnterior)
     },
     avisos
   };
@@ -816,8 +842,11 @@ export class AcumuladorCvmDfpIncremental {
         // Homologação/importação direcionada: não acumula demonstrações de companhias fora do escopo.
         if (this.cnpjsPermitidos && !this.cnpjsPermitidos.has(cnpjNorm.cnpjFormatado)) return;
 
-        const ordemExerc = (cols[idxMap['ORDEM_EXERC']] || '').toUpperCase().trim();
-        if (ordemExerc !== 'ÚLTIMO' && ordemExerc !== 'ULTIMO') {
+        const ordemExercRaw = (cols[idxMap['ORDEM_EXERC']] || '').toUpperCase().trim();
+        const ehUltimo = ordemExercRaw === 'ÚLTIMO' || ordemExercRaw === 'ULTIMO';
+        const ehPenultimo = ordemExercRaw === 'PENÚLTIMO' || ordemExercRaw === 'PENULTIMO';
+        // PENÚLTIMO só é guardado para crescimento receita/lucro (DRE).
+        if (!ehUltimo && !(ehPenultimo && (cols[idxMap['CD_CONTA']] || '').startsWith('3.'))) {
           return;
         }
 
@@ -868,7 +897,7 @@ export class AcumuladorCvmDfpIncremental {
           tipoDemonstracao,
           moeda,
           escalaMoeda,
-          ordemExerc: 'ÚLTIMO',
+          ordemExerc: ehPenultimo ? 'PENÚLTIMO' : 'ÚLTIMO',
           dtIniExerc: idxMap['DT_INI_EXERC'] !== undefined ? cols[idxMap['DT_INI_EXERC']] : undefined,
           dtFimExerc,
           cdConta,

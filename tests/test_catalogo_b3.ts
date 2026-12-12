@@ -24,7 +24,8 @@ import {
   construirMapaVinculos,
   reconciliarRegistroB3,
   reconciliarCompanhiaDfpCvm,
-  reconciliarFiiCvm
+  reconciliarFiiCvm,
+  reconciliarFiagroCvm
 } from '../src/services/importacaoBasesPublicas/reconciliador';
 import { normalizeTicker, validateAtivo } from '../src/services/validation';
 import { gerarFichaPadraoAtivo } from '../src/services/calculation';
@@ -66,8 +67,8 @@ const mockLS = new LocalStorageMock();
   const porClasse = (c: string) => CATALOGO_B3_COMPLETO.filter((a) => a.classe === c).length;
   assert(porClasse('AÇÃO') === 693, 'CAT1.1', '693 ações/units listadas', String(porClasse('AÇÃO')));
   assert(porClasse('FII') === 645, 'CAT1.2', '645 FIIs listados (incl. classes/subclasses)', String(porClasse('FII')));
-  assert(porClasse('FIAGRO') === 1, 'CAT1.3', 'só o SNAG11 preservado, nenhum FIAGRO novo');
-  assert(CATALOGO_B3_COMPLETO.length === 1339, 'CAT1.4', 'total de 1.339 ativos');
+  assert(porClasse('FIAGRO') === 57, 'CAT1.3', '57 FIAGROs listados (incl. classes/subclasses)', String(porClasse('FIAGRO')));
+  assert(CATALOGO_B3_COMPLETO.length === 1395, 'CAT1.4', 'total de 1.395 ativos');
   const tickers = new Set(CATALOGO_B3_COMPLETO.map((a) => a.ticker));
   const isins = new Set(CATALOGO_B3_COMPLETO.map((a) => a.isin));
   assert(tickers.size === CATALOGO_B3_COMPLETO.length, 'CAT1.5', 'ticker único em todo o catálogo');
@@ -78,7 +79,7 @@ const mockLS = new LocalStorageMock();
     'todo ativo tem ISIN de 12 caracteres e nome oficial'
   );
   const semCnpj = CATALOGO_B3_COMPLETO.filter((a) => !a.cnpj).length;
-  assert(semCnpj === 341, 'CAT1.8', '341 sem CNPJ ligado (campo ausente, nunca estimado)', String(semCnpj));
+  assert(semCnpj === 362, 'CAT1.8', '362 sem CNPJ ligado (campo ausente, nunca estimado)', String(semCnpj));
 }
 
 // CAT2 — identidade sem valores inventados
@@ -101,10 +102,10 @@ const mockLS = new LocalStorageMock();
   mockLS.clear();
   ServicePersistence.limparTodasChaves();
   const estado = ServicePersistence.carregarEstado();
-  assert(estado.biblioteca.length === 1339, 'CAT3.1', 'primeira execução semeia o catálogo completo', String(estado.biblioteca.length));
+  assert(estado.biblioteca.length === 1395, 'CAT3.1', 'primeira execução semeia o catálogo completo', String(estado.biblioteca.length));
   assert(estado.catalogoB3?.versao === CATALOGO_B3_VERSAO, 'CAT3.2', 'versão do catálogo registrada');
   const deNovo = ServicePersistence.carregarEstado();
-  assert(deNovo.biblioteca.length === 1339, 'CAT3.3', 'reabrir não duplica ativos');
+  assert(deNovo.biblioteca.length === 1395, 'CAT3.3', 'reabrir não duplica ativos');
 }
 
 // CAT4 — biblioteca existente: faltantes entram, dados do usuário vencem
@@ -141,7 +142,7 @@ const mockLS = new LocalStorageMock();
     'ativo fora do catálogo é preservado'
   );
   assert(
-    estado.biblioteca.length === 1339 + 1,
+    estado.biblioteca.length === 1395 + 1,
     'CAT4.3',
     'faltantes do catálogo foram acrescentados',
     String(estado.biblioteca.length)
@@ -173,7 +174,7 @@ const mockLS = new LocalStorageMock();
 
 // CAT6 — reconciliação além dos 8 originais, sem vínculo por nome
 {
-  assert(VINCULOS_IDENTIDADE_OFICIAIS.length === 1339, 'CAT6.1', 'vínculos de identidade para todo o catálogo');
+  assert(VINCULOS_IDENTIDADE_OFICIAIS.length === 1395, 'CAT6.1', 'vínculos de identidade para todo o catálogo');
   const mapa = construirMapaVinculos(ativosCatalogoB3());
 
   const b3 = reconciliarRegistroB3(
@@ -224,6 +225,52 @@ const mockLS = new LocalStorageMock();
     ficha.dadosFII?.modalidade === 'outros',
     'CAT8.1',
     "FII aguardando importação nasce 'outros', sem presumir 'tijolo'"
+  );
+}
+
+// CAT9 — FIAGROs: auditoria, reclassificação, reconciliação e ficha
+{
+  const fiagros = CATALOGO_B3_COMPLETO.filter((a) => a.classe === 'FIAGRO');
+  const fiis = new Set(CATALOGO_B3_COMPLETO.filter((a) => a.classe === 'FII').map((a) => a.ticker));
+  assert(fiagros.every((a) => !fiis.has(a.ticker)), 'CAT9.1', 'nenhum FIAGRO classificado como FII');
+  assert(
+    ['SNAG11','KNCA11','VGIA11','AGBI15','HCRA13','HCRA20','HCRA21','AERR11','AERR15','AERR16']
+      .every((t) => fiagros.some((a) => a.ticker === t)),
+    'CAT9.2', 'classes/subclasses FIAGRO presentes (AGBI15, HCRA13/20/21, AERR11/15/16)'
+  );
+  assert(fiagros.filter((a) => !a.cnpj).length === 21, 'CAT9.3', '21 FIAGROs sem CNPJ da classe no informe (ausente, não estimado)');
+  const comSetor = CATALOGO_B3_COMPLETO.filter((a) => a.classe === 'AÇÃO' && a.setor).length;
+  assert(comSetor === 502, 'CAT9.4', '502 ações com segmento oficial B3', String(comSetor));
+
+  // Reclassificação FII→FIAGRO preservando dados do usuário.
+  const errada: AtivoFundamentalista[] = [{
+    ticker: 'KNCA11', nome: 'Meu cadastro', classe: 'FII', cotacao: 101.5,
+    lpa: null, vpa: 99, dpa: 1.2, origem: 'Manual', dataReferencia: '2026-12-01'
+  }];
+  const mescla = mesclarCatalogoB3(errada, []);
+  const knca = mescla.biblioteca.find((a) => a.ticker === 'KNCA11')!;
+  assert(
+    knca.classe === 'FIAGRO' && knca.cotacao === 101.5 && knca.nome === 'Meu cadastro' &&
+      mescla.reclassificados === 1,
+    'CAT9.5', 'reclassificação FII→FIAGRO preserva cotação/nome/dados'
+  );
+  const mesclaExcl = mesclarCatalogoB3([], ['KNCA11']);
+  assert(!mesclaExcl.biblioteca.some((a) => a.ticker === 'KNCA11'), 'CAT9.6', 'FIAGRO excluído não ressuscita');
+
+  const mapa = construirMapaVinculos(ativosCatalogoB3());
+  const kncaCat = fiagros.find((a) => a.ticker === 'KNCA11')!;
+  const rec = reconciliarFiagroCvm(
+    { codigoIsin: kncaCat.isin, cnpjClasse: kncaCat.cnpj || '00.000.000/0001-00', nomeClasse: 'X' } as any,
+    mapa
+  );
+  assert(rec.reconciliado && rec.vinculo?.ticker === 'KNCA11', 'CAT9.7', 'informe FIAGRO reconcilia KNCA11 por ISIN (além do SNAG11)');
+  const b3 = reconciliarRegistroB3({ ticker: 'KNCA11', isin: kncaCat.isin, nomeResumido: 'KINEA' } as any, mapa);
+  assert(b3.reconciliado && b3.vinculo?.classe === 'FIAGRO', 'CAT9.8', 'COTAHIST reconhece FIAGRO além do SNAG11');
+
+  const ficha = gerarFichaPadraoAtivo(ativosCatalogoB3().find((a) => a.ticker === 'KNCA11')!);
+  assert(
+    ficha.dadosFIAGRO?.tipoFiagro === 'Não classificado',
+    'CAT9.9', "ficha FIAGRO nova nasce 'Não classificado', sem presumir CRA"
   );
 }
 

@@ -2094,7 +2094,7 @@ export const ServiceCalculation = {
       // CORREÇÃO CC03.2 — item crítico 1 (P/VP fabricado): ficha sem dadosFIAGRO
       // não pode presumir VPA = cotação. VPA ausente => null => DADO_INSUFICIENTE.
       const dados = ficha.dadosFIAGRO || {
-        tipoFiagro: 'CRA',
+        tipoFiagro: 'Não classificado',
         vpa: null,
         cotacao: ficha.cotacao
       };
@@ -2169,7 +2169,7 @@ export const ServiceCalculation = {
       };
     } else if (ativo.classe === 'FIAGRO') {
       ficha.dadosFIAGRO = {
-        tipoFiagro: 'CRA',
+        tipoFiagro: 'Não classificado',
         patrimonioLiquido: null,
         vpa: ativo.vpa,
         cotacao: ativo.cotacao,

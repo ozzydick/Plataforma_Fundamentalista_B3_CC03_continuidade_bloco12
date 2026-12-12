@@ -7,7 +7,7 @@ export type ClasseAtivo = 'AÇÃO' | 'FII' | 'FIAGRO';
 
 export type ModalidadeFII = 'tijolo' | 'papel' | 'hibrido' | 'fundo_de_fundos' | 'outros';
 
-export type TipoFIAGRO = 'CRA' | 'Terras' | 'Participações' | 'Misto';
+export type TipoFIAGRO = 'CRA' | 'Terras' | 'Participações' | 'Misto' | 'Não classificado';
 
 export type SituacaoCalculo =
   | 'CALCULADO'
@@ -48,6 +48,20 @@ export interface DadosAcao {
   fluxoCaixaLivre?: number | null;
   /** Origem auditável, ex.: "DFP 2025 [6.01 - ...]; [6.02.01 - ...]". */
   fonteFluxoCaixa?: string | null;
+  // Painel fundamentalista — contas DFP adicionais (null = não extraído).
+  lucroBruto?: number | null;
+  ebit?: number | null;
+  ativoTotal?: number | null;
+  caixaEquivalentes?: number | null;
+  dividaBruta?: number | null;
+  dividaCurtoPrazo?: number | null;
+  dividaLongoPrazo?: number | null;
+  ativoCirculante?: number | null;
+  passivoCirculante?: number | null;
+  receitaLiquidaAnterior?: number | null;
+  lucroLiquidoAnterior?: number | null;
+  quantidadeAcoesCirculacao?: number | null;
+  fonteQuantidadeAcoes?: string | null;
 }
 
 export interface DadosFIITijolo {
@@ -104,6 +118,8 @@ export interface DadosFIIOutros {
 
 export interface DadosFII {
   modalidade: ModalidadeFII;
+  /** Segmento de atuação oficial do Informe Mensal CVM. */
+  segmentoAtuacao?: string | null;
   tijolo?: DadosFIITijolo;
   papel?: DadosFIIPapel;
   outros?: DadosFIIOutros;

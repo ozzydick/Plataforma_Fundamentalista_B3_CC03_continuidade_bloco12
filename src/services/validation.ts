@@ -66,7 +66,7 @@ export function validateModalidadeFII(mod: unknown): ModalidadeFII | null {
 
 /**
  * Validação estrita de tipo de FIAGRO (CC02 - Seção 3.4)
- * Aceita: 'CRA', 'Terras', 'Participações', 'Misto'.
+ * Aceita: 'CRA', 'Terras', 'Participações', 'Misto', 'Não classificado'.
  */
 export function validateTipoFIAGRO(tipo: unknown): TipoFIAGRO | null {
   if (typeof tipo !== 'string') return null;
@@ -80,6 +80,7 @@ export function validateTipoFIAGRO(tipo: unknown): TipoFIAGRO | null {
   if (limpo === 'terras' || limpo === 'imoveis' || limpo === 'imoveis rurais' || limpo === 'fiagro-fii') return 'Terras';
   if (limpo === 'participacoes' || limpo === 'equity' || limpo === 'fip-agro' || limpo === 'fiagro-fip') return 'Participações';
   if (limpo === 'misto' || limpo === 'hibrido') return 'Misto';
+  if (limpo === 'nao classificado' || limpo === 'nao-classificado') return 'Não classificado';
   return null;
 }
 
@@ -425,10 +426,10 @@ export function validateFichaFinanceira(raw: any): {
     };
   } else if (classe === 'FIAGRO') {
     const rawFIAGRO = raw.dadosFIAGRO || {};
-    const rawTipo = rawFIAGRO.tipoFiagro || raw.tipoFiagro || 'CRA';
+    const rawTipo = rawFIAGRO.tipoFiagro || raw.tipoFiagro || 'Não classificado';
     const tipoFiagro = validateTipoFIAGRO(rawTipo);
     if (!tipoFiagro) {
-      return { valido: false, motivo: `Tipo de FIAGRO inválido para ${ticker}: "${rawTipo}". Aceitos: CRA, Terras, Participações, Misto.` };
+      return { valido: false, motivo: `Tipo de FIAGRO inválido para ${ticker}: "${rawTipo}". Aceitos: CRA, Terras, Participações, Misto, Não classificado.` };
     }
 
     const vpa = parseStrictNumber(rawFIAGRO.vpa ?? raw.vpa, true);
@@ -2340,7 +2341,7 @@ export function parseImportacaoAtivos(
       if (!existente) {
         if (!tipoValido) {
           rejeitados++;
-          const motivo = `FIAGRO novo "${ticker}" sem tipo válido informado ("${rawTipo ?? ''}"). Tipo é obrigatório para novo cadastro. Aceitos: CRA, Terras, Participações, Misto.`;
+          const motivo = `FIAGRO novo "${ticker}" sem tipo válido informado ("${rawTipo ?? ''}"). Tipo é obrigatório para novo cadastro. Aceitos: CRA, Terras, Participações, Misto, Não classificado.`;
           errosLinhas.push(`${refLinha} (${ticker}): ${motivo}`);
           itensProcessados.push({
             ticker,
@@ -2365,7 +2366,7 @@ export function parseImportacaoAtivos(
         if (rawTipo !== undefined && String(rawTipo).trim() !== '') {
           if (!tipoValido) {
             rejeitados++;
-            const motivo = `Tipo FIAGRO inválido "${rawTipo}" para ${ticker}. Aceitos: CRA, Terras, Participações, Misto.`;
+            const motivo = `Tipo FIAGRO inválido "${rawTipo}" para ${ticker}. Aceitos: CRA, Terras, Participações, Misto, Não classificado.`;
             errosLinhas.push(`${refLinha} (${ticker}): ${motivo}`);
             itensProcessados.push({
               ticker,

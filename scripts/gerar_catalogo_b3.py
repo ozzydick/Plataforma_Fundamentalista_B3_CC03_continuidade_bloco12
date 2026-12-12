@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Gera o catálogo completo de identidade (ações + FIIs listados na B3) da
+Gera o catálogo completo de identidade (ações + FIIs + FIAGROs listados na B3) da
 Plataforma Fundamentalista B3 a partir de fontes oficiais B3/CVM.
 
 Fontes (coleta documentada em CATALOGO_B3_FONTES.md):
@@ -11,7 +11,9 @@ Fontes (coleta documentada em CATALOGO_B3_FONTES.md):
      6 = cotas de fundos estruturados (FII/FIAGRO/FIP/FIDC/...).
   2. B3 — COTAHIST anual: CODBDI 12 identifica fundo imobiliário negociado.
   3. CVM — Informe Mensal FII (ano corrente): ISIN + CNPJ da classe.
-  4. CVM — Informe Mensal FIAGRO (mês mais recente completo): ISINs a excluir.
+  4. CVM — Informe Mensal FIAGRO (últimos 3 meses): ISIN -> CNPJ da classe.
+  4b. B3 — Fundos listados (fundsListedProxy/GetListFunds, tipos FIAGRO,
+     FIAGRO-FII, FIAGRO-FIDC e FIAGRO-FIP): raízes dos FIAGROs listados.
   5. B3 — Empresas listadas (sistemaswebb3-listados): raiz do ticker ->
      CNPJ + código CVM da companhia.
   6. CVM — Cadastro de companhias abertas: conferência CNPJ -> CD_CVM.
@@ -28,8 +30,18 @@ Critérios de inclusão:
     identificado por (a)/(b); (d) nome oficial do emissor no cadastro B3
     contém a forma legal de FII ("FII", "FUNDO DE INVESTIMENTO
     IMOBILIÁRIO", "FDO INV IMOB" etc.) sem marcadores de FIAGRO/FIP/infra.
-    Exclui ISINs do Informe FIAGRO, recibos e FIDC. O SNAG11 (FIAGRO já
-    homologado na plataforma) é preservado; nenhum FIAGRO novo entra.
+    Exclui FIAGROs (raiz na lista oficial B3, descrição do instrumento
+    iniciada por FIAGRO ou ISIN no Informe FIAGRO), recibos e FIDC.
+  - FIAGROs: Mkt 10, categoria 6, especificação CI/F11, cuja raiz consta da
+    lista oficial de fundos listados da B3 nos tipos FIAGRO/FIAGRO-FII/
+    FIAGRO-FIDC/FIAGRO-FIP, ou cuja descrição oficial do instrumento no
+    cadastro B3 começa com "FIAGRO" (classes de fundo cuja raiz listada é
+    outra, ex.: AERR do fundo TRAG). Inclui classes/subclasses negociáveis;
+    exclui recibos (REC) e direitos. CNPJ só pelo ISIN exato no Informe
+    Mensal FIAGRO (CNPJ da classe); o CNPJ do fundo na página da B3 pode
+    diferir do CNPJ da classe e não é usado.
+  - SETOR (ações): segmento/subsetor oficial da B3 (empresas listadas),
+    quando classificado; "Não Classificados" vira ausência.
 
 Identidade: ticker, nome oficial, classe, ISIN sempre; CNPJ/cdCvm somente
 quando a ligação é inequívoca (raiz única na B3 + CNPJ com dígito
@@ -41,7 +53,7 @@ Sem --pregao, usa o último pregão com arquivo IN disponível (tenta os
 últimos 7 dias). Downloads ficam em cache (padrão /tmp/b3catalog).
 Saída: src/services/catalogoB3.ts e CATALOGO_B3_FONTES.md
 """
-import argparse, base64, collections, csv, datetime, io, json, pathlib, re
+import argparse, base64, collections, csv, datetime, hashlib, io, json, pathlib, re
 import sys, unicodedata, urllib.request, zipfile
 import xml.etree.ElementTree as ET
 
@@ -192,7 +204,7 @@ def main():
     # 4) Informe FIAGRO — mês completo mais recente (tenta até 4 meses atrás)
     # União dos últimos 3 meses: o mês mais recente costuma estar incompleto
     # (entregas em andamento) e a exclusão precisa ser a mais completa possível.
-    agro_isin, agro_refs = set(), []
+    agro_isin, agro_refs, inf_fiagro = set(), [], {}
     for i in range(1, 4):
         ref = (pregao.replace(day=1) - datetime.timedelta(days=30 * i)).strftime("%Y%m")
         destino = cache / f"inf_mensal_fiagro_{ref}.zip"
@@ -201,7 +213,12 @@ def main():
             z = zipfile.ZipFile(destino)
             csv_nome = [n for n in z.namelist() if "subclasse" not in n][0]
             arows = list(csv.DictReader(io.StringIO(z.read(csv_nome).decode("latin1")), delimiter=";"))
-            agro_isin |= {r["Codigo_ISIN"].strip() for r in arows if len(r["Codigo_ISIN"].strip()) == 12}
+            for r in arows:
+                isin = r["Codigo_ISIN"].strip()
+                if len(isin) == 12:
+                    agro_isin.add(isin)
+                    if isin not in inf_fiagro or r["Data_Referencia"] > inf_fiagro[isin]["Data_Referencia"]:
+                        inf_fiagro[isin] = r
             agro_refs.append(ref)
         except Exception as e:
             print(f"  FIAGRO {ref}: indisponível ({e})", file=sys.stderr)
@@ -228,6 +245,31 @@ def main():
     por_raiz = {e["issuingCompany"]: e for e in empresas if e.get("issuingCompany")}
     print(f"Empresas listadas B3: {len(empresas)}")
 
+    # 5b) Fundos listados B3 — raízes dos FIAGROs (tipos oficiais)
+    fiagro_cache = cache / "b3_fundos_fiagro.json"
+    if fiagro_cache.exists():
+        fundos_fiagro = json.loads(fiagro_cache.read_text())
+    else:
+        fundos_fiagro = []
+        for tipo in ["FIAGRO", "FIAGRO-FII", "FIAGRO-FIDC", "FIAGRO-FIP"]:
+            pagina = 1
+            while True:
+                payload = base64.b64encode(json.dumps(
+                    {"language": "pt-br", "pageNumber": pagina, "pageSize": 120,
+                     "typeFund": tipo}).encode()).decode()
+                url = ("https://sistemaswebb3-listados.b3.com.br/fundsListedProxy/"
+                       f"Search/GetListFunds/{payload}")
+                req = urllib.request.Request(url, headers={**UA, "Accept": "application/json"})
+                dados = json.loads(urllib.request.urlopen(req, timeout=60).read())
+                for r in dados["results"]:
+                    fundos_fiagro.append({**r, "typeFund": tipo})
+                if pagina >= (dados["page"]["totalPages"] or 1):
+                    break
+                pagina += 1
+        fiagro_cache.write_text(json.dumps(fundos_fiagro, ensure_ascii=False))
+    raizes_fiagro = {f["acronym"] for f in fundos_fiagro if f.get("acronym")}
+    print(f"Fundos FIAGRO listados B3: {len(fundos_fiagro)} registros, {len(raizes_fiagro)} raízes")
+
     # 6) Cadastro companhias CVM — CNPJ -> CD_CVM
     cad = baixar("https://dados.cvm.gov.br/dados/CIA_ABERTA/CAD/DADOS/cad_cia_aberta.csv",
                  cache / "cad_cia_aberta.csv")
@@ -247,6 +289,10 @@ def main():
         item = {"ticker": r["TckrSymb"], "nome": (r.get("CrpnNm") or "").strip(),
                 "classe": "AÇÃO", "isin": r.get("ISIN", ""), "especificacao": spec(r).rstrip("*")}
         emp = por_raiz.get(r["TckrSymb"][:4])
+        if emp:
+            setor = (emp.get("segment") or "").strip()
+            if setor and setor not in ("Não Classificados", "Não Classificado"):
+                item["setor"] = setor
         if emp and cnpj_ok(emp.get("cnpj", "")):
             cnpj = re.sub(r"\D", "", emp["cnpj"]).zfill(14)
             item["cnpj"] = fmt_cnpj(cnpj)
@@ -257,12 +303,36 @@ def main():
                 item["cdCvm"] = str(emp["codeCVM"]).zfill(6)
         acoes.append(item)
 
-    # ---- FIIs ----
+    # ---- FIAGROs (identificados antes dos FIIs, para auditoria cruzada) ----
     cat6 = [r for r in vista if r.get("SctyCtgy") == "6"]
     specs_excluidas = {"REC", "FIDC", "FID", "FIDCEA"}
+
+    def eh_fiagro(r):
+        return spec(r) in ("CI", "F11") and (
+            r["TckrSymb"][:4] in raizes_fiagro
+            or norm(r.get("Desc")).startswith("FIAGRO")
+        )
+
+    tickers_fiagro = {r["TckrSymb"] for r in cat6 if eh_fiagro(r)}
+    fiagros, criterios_fiagro = [], collections.Counter()
+    for r in cat6:
+        if r["TckrSymb"] not in tickers_fiagro:
+            continue
+        criterios_fiagro["RAIZ_LISTA_B3" if r["TckrSymb"][:4] in raizes_fiagro
+                         else "DESCRICAO_INSTRUMENTO"] += 1
+        item = {"ticker": r["TckrSymb"], "nome": (r.get("CrpnNm") or "").strip(),
+                "classe": "FIAGRO", "isin": r.get("ISIN", ""), "especificacao": "CI"}
+        inf = inf_fiagro.get(r.get("ISIN"))
+        if inf and cnpj_ok(inf["CNPJ_Classe"]):
+            item["cnpj"] = fmt_cnpj(inf["CNPJ_Classe"])
+        fiagros.append(item)
+
+    # ---- FIIs ----
     semente = {r["TckrSymb"] for r in cat6
                if (r["TckrSymb"] in bdi12 or r.get("ISIN") in inf_fii)
-               and r.get("ISIN") not in agro_isin and spec(r) not in specs_excluidas}
+               and r.get("ISIN") not in agro_isin
+               and r["TckrSymb"] not in tickers_fiagro
+               and spec(r) not in specs_excluidas}
     raizes = {t[:4] for t in semente}
     pat_fii = re.compile(r"(\bFII\b|FUNDO DE INVESTIMENTO IMOBILI|FDO\.? INV\.? IMOB|"
                          r"FUNDO INV\.? IMOB|FUN DE INV IMOB|INVESTIMENTO IMOBILI|"
@@ -282,7 +352,8 @@ def main():
             criterio = "CLASSE_MESMA_RAIZ"
         elif por_nome:
             criterio = "NOME_OFICIAL_FII"
-        if not criterio or r.get("ISIN") in agro_isin or spec(r) in specs_excluidas:
+        if (not criterio or r.get("ISIN") in agro_isin
+                or r["TckrSymb"] in tickers_fiagro or spec(r) in specs_excluidas):
             continue
         criterios[criterio] += 1
         item = {"ticker": r["TckrSymb"], "nome": (r.get("CrpnNm") or "").strip(),
@@ -292,14 +363,11 @@ def main():
             item["cnpj"] = fmt_cnpj(inf["CNPJ_Fundo_Classe"])
         fiis.append(item)
 
-    # SNAG11 preservado (FIAGRO já homologado; nenhum FIAGRO novo entra)
-    snag = next((r for r in cat6 if r["TckrSymb"] == "SNAG11"), None)
-    catalogo = acoes + fiis
-    if snag:
-        catalogo.append({"ticker": "SNAG11", "nome": (snag.get("CrpnNm") or "").strip(),
-                         "classe": "FIAGRO", "isin": snag.get("ISIN", ""),
-                         "cnpj": "28.152.777/0001-90", "especificacao": "CI"})
+    catalogo = acoes + fiis + fiagros
     catalogo.sort(key=lambda x: x["ticker"])
+    # Auditoria: nenhum FIAGRO pode ter entrado como FII (e vice-versa).
+    assert not ({x["ticker"] for x in fiis} & tickers_fiagro), "FIAGRO classificado como FII"
+    assert {x["ticker"] for x in fiagros} == tickers_fiagro
 
     # validações duras
     tickers = [x["ticker"] for x in catalogo]
@@ -312,18 +380,26 @@ def main():
     cont = collections.Counter(x["classe"] for x in catalogo)
     sem_cnpj = collections.Counter(x["classe"] for x in catalogo if not x.get("cnpj"))
     sem_cdcvm = sum(1 for x in acoes if not x.get("cdCvm"))
-    versao = pregao.strftime("%Y%m%d")
+    # Versão muda sempre que o conteúdo do catálogo muda (mesmo pregão),
+    # para a migração da biblioteca existente rodar de novo.
+    digest = hashlib.sha256(json.dumps(
+        [(x["ticker"], x["classe"], x["isin"], x.get("setor", "")) for x in catalogo],
+        ensure_ascii=False).encode()).hexdigest()[:8]
+    versao = f"{pregao:%Y%m%d}-{digest}"
+    acoes_com_setor = sum(1 for x in acoes if x.get("setor"))
     print(f"Catálogo: {dict(cont)} total={len(catalogo)} sem CNPJ={dict(sem_cnpj)} "
-          f"ações sem cdCvm={sem_cdcvm} critérios FII={dict(criterios)}")
+          f"ações sem cdCvm={sem_cdcvm} critérios FII={dict(criterios)} "
+          f"critérios FIAGRO={dict(criterios_fiagro)} ações com setor={acoes_com_setor}")
 
     # ---- saída TS (tuplas compactas) ----
     def ts_str(s):
         return json.dumps(s, ensure_ascii=False)
     linhas_ts = []
     for x in catalogo:
-        linhas_ts.append("  [%s, %s, %s, %s, %s, %s, %s]," % (
+        linhas_ts.append("  [%s, %s, %s, %s, %s, %s, %s, %s]," % (
             ts_str(x["ticker"]), ts_str(x["nome"]), ts_str(x["classe"]), ts_str(x["isin"]),
-            ts_str(x.get("cnpj", "")), ts_str(x.get("cdCvm", "")), ts_str(x["especificacao"])))
+            ts_str(x.get("cnpj", "")), ts_str(x.get("cdCvm", "")), ts_str(x["especificacao"]),
+            ts_str(x.get("setor", ""))))
     ts = f'''/**
  * @license
  * SPDX-License-Identifier: Apache-2.0
@@ -351,22 +427,25 @@ export interface IdentidadeCatalogoB3 {{
   cnpj?: string;
   cdCvm?: string;
   especificacao: string;
+  /** Segmento/subsetor oficial B3 (só ações classificadas). */
+  setor?: string;
 }}
 
-// [ticker, nome, classe, isin, cnpj, cdCvm, especificacao] — '' = ausente
-const REGISTROS: Array<[string, string, ClasseAtivo, string, string, string, string]> = [
+// [ticker, nome, classe, isin, cnpj, cdCvm, especificacao, setor] — '' = ausente
+const REGISTROS: Array<[string, string, ClasseAtivo, string, string, string, string, string]> = [
 {chr(10).join(linhas_ts)}
 ];
 
 export const CATALOGO_B3_COMPLETO: IdentidadeCatalogoB3[] = REGISTROS.map(
-  ([ticker, nome, classe, isin, cnpj, cdCvm, especificacao]) => ({{
+  ([ticker, nome, classe, isin, cnpj, cdCvm, especificacao, setor]) => ({{
     ticker,
     nome,
     classe,
     isin,
     ...(cnpj ? {{ cnpj }} : {{}}),
     ...(cdCvm ? {{ cdCvm }} : {{}}),
-    especificacao
+    especificacao,
+    ...(setor ? {{ setor }} : {{}})
   }})
 );
 '''
@@ -384,10 +463,12 @@ arquivo BVBG.028: {geracao}). Versão do catálogo: `{versao}`.
 |---|---:|---:|
 | AÇÃO (ON/PN/PNA/PNB/PNC/PND/PNE/PNF/PRA/PRB/PNV + units) | {cont['AÇÃO']} | {sem_cnpj['AÇÃO']} |
 | FII (incl. classes/subclasses negociáveis) | {cont['FII']} | {sem_cnpj['FII']} |
-| FIAGRO (só o SNAG11 já homologado, preservado) | {cont['FIAGRO']} | {sem_cnpj['FIAGRO']} |
+| FIAGRO (incl. classes/subclasses negociáveis) | {cont['FIAGRO']} | {sem_cnpj['FIAGRO']} |
 | **Total** | **{len(catalogo)}** | **{sum(sem_cnpj.values())}** |
 
 Ações sem código CVM ligado: {sem_cdcvm} (campo fica ausente, nunca estimado).
+Ações com segmento/subsetor oficial B3 classificado: {acoes_com_setor} de {cont['AÇÃO']}
+(as demais ficam sem setor — comparativo setorial indisponível, sem chute).
 Ticker e ISIN são únicos em todo o catálogo (validado no gerador).
 
 ## Fontes oficiais
@@ -408,11 +489,16 @@ Ticker e ISIN são únicos em todo o catálogo (validado no gerador).
    ISIN + CNPJ da classe ({len(inf_fii)} ISINs no ano).
 4. **CVM — Informe Mensal FIAGRO {agro_ref}**
    (`https://dados.cvm.gov.br/dados/FIAGRO/DOC/INF_MENSAL/DADOS/inf_mensal_fiagro_{agro_ref}.zip`):
-   ISINs excluídos da lista de FIIs ({len(agro_isin)} ISINs).
+   ISIN + CNPJ da classe ({len(agro_isin)} ISINs); também exclui esses ISINs
+   da lista de FIIs.
 5. **B3 — Empresas listadas**
    (`https://sistemaswebb3-listados.b3.com.br/listedCompaniesProxy/CompanyCall/GetInitialCompanies/...`):
-   raiz do ticker → CNPJ e código CVM da companhia ({len(empresas)} registros).
-6. **CVM — Cadastro de companhias abertas**
+   raiz do ticker → CNPJ, código CVM e segmento/subsetor da companhia
+   ({len(empresas)} registros).
+6. **B3 — Fundos listados** (`fundsListedProxy/Search/GetListFunds`, tipos
+   FIAGRO/FIAGRO-FII/FIAGRO-FIDC/FIAGRO-FIP): {len(fundos_fiagro)} registros,
+   {len(raizes_fiagro)} raízes de FIAGRO listados.
+7. **CVM — Cadastro de companhias abertas**
    (`https://dados.cvm.gov.br/dados/CIA_ABERTA/CAD/DADOS/cad_cia_aberta.csv`):
    conferência CNPJ → `CD_CVM` (fonte preferencial do código CVM).
 
@@ -431,9 +517,22 @@ Ticker e ISIN são únicos em todo o catálogo (validado no gerador).
   fundo já identificado ({criterios['CLASSE_MESMA_RAIZ']}); nome oficial do
   emissor no cadastro B3 com a forma legal de FII e sem marcadores de
   FIAGRO/FIP/infraestrutura ({criterios['NOME_OFICIAL_FII']}). Excluídos:
-  ISINs do Informe FIAGRO, recibos, FIDC/FIP/FIAGRO/infraestrutura e demais
-  fundos da categoria 6 sem identificação imobiliária. Nenhum FIAGRO novo
-  entra; o SNAG11 já homologado é preservado.
+  FIAGROs (critério abaixo), recibos, FIDC/FIP/infraestrutura e demais
+  fundos da categoria 6 sem identificação imobiliária. Auditoria do
+  gerador: nenhum ticker FIAGRO entra como FII.
+- **FIAGROs**: `Mkt 10`, categoria 6, especificação CI/F11, identificados
+  pela raiz na lista oficial de fundos listados da B3
+  ({criterios_fiagro['RAIZ_LISTA_B3']} tickers) ou pela descrição oficial do
+  instrumento iniciada por "FIAGRO" ({criterios_fiagro['DESCRICAO_INSTRUMENTO']}
+  tickers — classes AERR do fundo listado como TRAG, sem instrumento com a
+  raiz TRAG no pregão de referência). Inclui classes/subclasses negociáveis
+  (ex.: AGBI15, HCRA13/20/21); exclui recibos de subscrição (REC, categoria
+  9) e direitos. CNPJ somente pelo ISIN exato no Informe Mensal FIAGRO
+  (CNPJ da classe); sem ISIN no informe, o CNPJ fica ausente — o CNPJ do
+  fundo exibido pela B3 pode diferir do CNPJ da classe (ex.: FZDA11) e
+  geraria conflito na reconciliação do informe. O caso histórico
+  "FIAGRO MULTI CREDITO" não consta das fontes atuais com ticker/ISIN/CNPJ
+  ligáveis e segue pendente, sem vínculo por nome.
 - **CNPJ/código CVM** só entram quando a ligação é inequívoca: ações pela
   raiz única do ticker no cadastro de empresas listadas da B3, com CNPJ de
   dígito verificador válido e código CVM conferido no cadastro da CVM pelo
@@ -450,10 +549,10 @@ Ticker e ISIN são únicos em todo o catálogo (validado no gerador).
 
 - O cadastro de instrumentos é o do pregão de referência; listagens/
   deslistagens posteriores entram na próxima regeneração do catálogo.
-- Parte dos FIIs não tem CNPJ ligado porque o ISIN da classe negociável não
-  consta do Informe Mensal FII do ano (classes novas/subclasses); a
-  importação do informe reconcilia esses casos por ISIN quando o registro
-  aparecer, ou por associação manual — sem chute.
+- Parte dos FIIs/FIAGROs não tem CNPJ ligado porque o ISIN da classe
+  negociável não consta do Informe Mensal (classes novas/subclasses ou
+  entrega em atraso); a importação do informe reconcilia esses casos por
+  ISIN quando o registro aparecer, ou por associação manual — sem chute.
 - Ações de companhias sem raiz no cadastro de empresas listadas (ex.:
   balcão não organizado) ficam sem CNPJ/código CVM; o COTAHIST reconcilia
   por ISIN/ticker e a DFP desses emissores segue para associação manual.

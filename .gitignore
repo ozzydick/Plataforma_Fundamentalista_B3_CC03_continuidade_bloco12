@@ -6,3 +6,10 @@ coverage/
 *.log
 .env*
 !.env.example
+
+# Binários e artefatos locais fora do repositório
+*.zip
+*.ZIP
+public/assets/aistudio/Paste_October_30__2026_-_11_39PM_b4a104ce
+dist-worker-smoke/
+links/

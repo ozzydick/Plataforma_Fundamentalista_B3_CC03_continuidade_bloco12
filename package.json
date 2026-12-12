@@ -19,7 +19,9 @@
     "build:worker-smoke": "vite build --config tests/vite.worker-smoke.config.ts",
     "test:worker:browser": "node scripts/test-worker-browser.mjs",
     "check:lockfile": "node scripts/verificar-lockfile-cc03.mjs",
-    "test:associacao-manual": "bun run tests/test_associacao_manual.ts"
+    "test:associacao-manual": "bun run tests/test_associacao_manual.ts",
+    "test:catalogo-b3": "bun run tests/test_catalogo_b3.ts",
+    "test:cotacoes": "bun run tests/test_cotacoes_automaticas.ts"
   },
   "dependencies": {
     "@tailwindcss/vite": "^4.3.3",

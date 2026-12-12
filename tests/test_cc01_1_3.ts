@@ -477,7 +477,7 @@ async function runTestSuite() {
     const statusT14 = ServicePersistence.getStatusIntegridade();
 
     registrarResultado('T14', 'Migração legada 100% válida migra com sucesso e limpa chaves legadas',
-      statusT14 === 'HEALTHY' && estadoT14.biblioteca.length === 1 && estadoT14.carteira.length === 1 && mockStorage.getItem(LEGACY_KEY_BIB) === null,
+      statusT14 === 'HEALTHY' && estadoT14.biblioteca.length > 1 && estadoT14.carteira.length === 1 && mockStorage.getItem(LEGACY_KEY_BIB) === null,
       `Status: ${statusT14}, Ativos: ${estadoT14.biblioteca.length}, Posições: ${estadoT14.carteira.length}`
     );
   } catch (err: any) {
@@ -870,8 +870,8 @@ async function runTestSuite() {
     const estadoAposLimpar = ServicePersistence.carregarEstado();
 
     registrarResultado('T32', 'Exclusão intencional não é revertida por leituras subsequentes',
-      estadoAposLimpar.biblioteca.length > 0 && estadoAposLimpar.biblioteca[0].origem === 'Catálogo Inicial Demonstrativo B3',
-      `Reinicializado para catálogo padrão limpo`
+      estadoAposLimpar.biblioteca.length > 1000 && estadoAposLimpar.biblioteca[0].origem.includes('Catálogo B3/CVM'),
+      `Reinicializado para catálogo completo B3/CVM limpo`
     );
   } catch (err: any) {
     registrarResultado('T32', 'Falha no safeRemove', false, err.message);

@@ -24,6 +24,11 @@ import {
 } from './validation';
 import { gerarFichaPadraoAtivo, calcularIndicadoresFicha } from './calculation';
 import { validarVinculoManual } from './associacoesManuais';
+import {
+  CATALOGO_B3_COMPLETO,
+  CATALOGO_B3_VERSAO,
+  CATALOGO_B3_DATA_COLETA
+} from './catalogoB3';
 import type { VinculoIdentidadeAtivo } from './importacaoBasesPublicas/types';
 
 export const UNIFIED_STORAGE_KEY = 'b3_platform_state_v1';
@@ -90,6 +95,63 @@ export const CATALOGO_PADRAO_B3: AtivoFundamentalista[] = [
     dataReferencia: "2026-10-30"
   }
 ];
+
+/** Origem dos ativos que nascem só com identidade do catálogo B3/CVM. */
+export const ORIGEM_CATALOGO_B3 =
+  'Catálogo B3/CVM — identidade oficial (aguardando importação das bases)';
+
+/**
+ * Ativos do catálogo completo (todas as ações e FIIs listados + SNAG11
+ * preservado) apenas com identidade: cotação 0 = ausente (nunca preço real)
+ * e LPA/VPA/DPA nulos. Valores só entram por importação das bases oficiais
+ * ou edição manual — nenhum número é inventado no seed.
+ */
+export function ativosCatalogoB3(): AtivoFundamentalista[] {
+  return CATALOGO_B3_COMPLETO.map((i) => ({
+    ticker: i.ticker,
+    nome: i.nome,
+    classe: i.classe,
+    cotacao: 0,
+    lpa: null,
+    vpa: null,
+    dpa: null,
+    origem: ORIGEM_CATALOGO_B3,
+    dataReferencia: CATALOGO_B3_DATA_COLETA
+  }));
+}
+
+export interface EstadoCatalogoB3 {
+  versao: string;
+  excluidos: string[];
+}
+
+export function validarEstadoCatalogoB3(raw: unknown): EstadoCatalogoB3 | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const r = raw as { versao?: unknown; excluidos?: unknown };
+  if (typeof r.versao !== 'string' || !Array.isArray(r.excluidos)) return undefined;
+  return {
+    versao: r.versao,
+    excluidos: r.excluidos.filter((t): t is string => typeof t === 'string')
+      .map((t) => t.toUpperCase().trim())
+  };
+}
+
+/**
+ * Acrescenta à biblioteca os ativos do catálogo que faltam, sem apagar,
+ * duplicar ou sobrescrever nenhum ativo existente (dados/importações do
+ * usuário vencem sempre) e sem ressuscitar tickers excluídos pelo usuário.
+ */
+export function mesclarCatalogoB3(
+  biblioteca: AtivoFundamentalista[],
+  excluidos: string[] = []
+): { biblioteca: AtivoFundamentalista[]; adicionados: number } {
+  const existentes = new Set(biblioteca.map((a) => a.ticker.toUpperCase().trim()));
+  const excl = new Set(excluidos.map((t) => t.toUpperCase().trim()));
+  const faltantes = ativosCatalogoB3().filter(
+    (a) => !existentes.has(a.ticker) && !excl.has(a.ticker)
+  );
+  return { biblioteca: [...biblioteca, ...faltantes], adicionados: faltantes.length };
+}
 
 // Fallback funcional em memória
 const memoryStorage: Record<string, string> = {};
@@ -485,11 +547,40 @@ export const ServicePersistence = {
           }
         }
 
+        // Catálogo completo B3: biblioteca existente recebe os ativos que
+        // faltam (sem sobrescrever dados do usuário nem ressuscitar
+        // exclusões registradas). Só grava quando algo foi acrescentado.
+        const catalogoAnterior = validarEstadoCatalogoB3(unified.catalogoB3);
+        let catalogoB3: EstadoCatalogoB3 =
+          catalogoAnterior ?? { versao: '', excluidos: [] };
+        let adicionadosCatalogo = 0;
+        if (biblioteca.length === 0 && !catalogoAnterior) {
+          // Biblioteca vazia gravada sem registro do catálogo = usuário
+          // excluiu tudo intencionalmente (versão antiga). Respeita a
+          // exclusão total em vez de reinjetar o catálogo.
+          catalogoB3 = {
+            versao: CATALOGO_B3_VERSAO,
+            excluidos: CATALOGO_B3_COMPLETO.map((i) => i.ticker)
+          };
+          adicionadosCatalogo = -1; // força gravar o registro da exclusão
+        } else if (catalogoB3.versao !== CATALOGO_B3_VERSAO) {
+          const mescla = mesclarCatalogoB3(biblioteca, catalogoB3.excluidos);
+          biblioteca = mescla.biblioteca;
+          adicionadosCatalogo = mescla.adicionados;
+          for (const atv of biblioteca) {
+            const tick = atv.ticker.toUpperCase();
+            if (!fichasFinanceiras[tick]) {
+              fichasFinanceiras[tick] = gerarFichaPadraoAtivo(atv);
+            }
+          }
+          catalogoB3 = { versao: CATALOGO_B3_VERSAO, excluidos: catalogoB3.excluidos };
+        }
+
         currentIntegrityStatus = sessionIsMemoryOnly ? 'MEMORY_ONLY' : 'HEALTHY';
         currentBlockReason = undefined;
 
-        if (precisaSalvarIds) {
-          this.salvarEstado({ biblioteca, carteira, fichasFinanceiras, historicoFichas, lotesImportacao, vinculosManuais });
+        if (precisaSalvarIds || adicionadosCatalogo !== 0) {
+          this.salvarEstado({ biblioteca, carteira, fichasFinanceiras, historicoFichas, lotesImportacao, vinculosManuais, catalogoB3 });
         }
 
         return {
@@ -499,6 +590,7 @@ export const ServicePersistence = {
           historicoFichas,
           lotesImportacao,
           vinculosManuais,
+          catalogoB3,
           storageAvailable,
           isMemoryOnly: sessionIsMemoryOnly,
           quotaWarning: false,
@@ -548,10 +640,20 @@ export const ServicePersistence = {
 
       // Fase B: Migração autorizada - gravar, reler e comparar antes de remover chaves legadas
       carteira = preVal.carteiraValida;
-      if (existeChaveBib) {
-        biblioteca = preVal.bibliotecaValida;
+      let catalogoB3Legado: EstadoCatalogoB3 = { versao: CATALOGO_B3_VERSAO, excluidos: [] };
+      if (existeChaveBib && preVal.bibliotecaValida.length === 0) {
+        // "[]" legado = exclusão total intencional: não reinjeta o catálogo.
+        biblioteca = [];
+        catalogoB3Legado = {
+          versao: CATALOGO_B3_VERSAO,
+          excluidos: CATALOGO_B3_COMPLETO.map((i) => i.ticker)
+        };
+      } else if (existeChaveBib) {
+        // Biblioteca legada do usuário + faltantes do catálogo completo,
+        // sem sobrescrever nenhum registro migrado.
+        biblioteca = mesclarCatalogoB3(preVal.bibliotecaValida).biblioteca;
       } else {
-        biblioteca = [...CATALOGO_PADRAO_B3];
+        biblioteca = ativosCatalogoB3();
       }
 
       // Inicializar fichas padrão para os ativos migrados
@@ -570,7 +672,7 @@ export const ServicePersistence = {
       // essa leitura deslocaria a releitura de verificação abaixo e quebraria
       // a detecção de divergência (CC01.1.4 T08). Ver também o mesmo cuidado
       // em executarRestauracaoSegura.
-      const resGravacao = this.salvarEstado({ biblioteca, carteira, fichasFinanceiras, historicoFichas, vinculosManuais: [] });
+      const resGravacao = this.salvarEstado({ biblioteca, carteira, fichasFinanceiras, historicoFichas, vinculosManuais: [], catalogoB3: catalogoB3Legado });
       if (!resGravacao.success || resGravacao.memoryOnly) {
         currentIntegrityStatus = 'MEMORY_ONLY';
         currentBlockReason = 'Migração validada, mas a gravação permanente falhou. As chaves legadas foram preservadas.';
@@ -579,6 +681,7 @@ export const ServicePersistence = {
           carteira,
           fichasFinanceiras,
           historicoFichas,
+          catalogoB3: catalogoB3Legado,
           storageAvailable,
           isMemoryOnly: true,
           quotaWarning: true,
@@ -631,6 +734,7 @@ export const ServicePersistence = {
         carteira,
         fichasFinanceiras,
         historicoFichas,
+        catalogoB3: catalogoB3Legado,
         storageAvailable,
         isMemoryOnly: sessionIsMemoryOnly,
         quotaWarning: false,
@@ -639,7 +743,8 @@ export const ServicePersistence = {
     }
 
     // CENÁRIO C: PRIMEIRA EXECUÇÃO GENUÍNA (NENHUM DADO ANTERIOR EXISTENTE)
-    biblioteca = [...CATALOGO_PADRAO_B3];
+    // Biblioteca nova nasce com o catálogo completo só com identidade.
+    biblioteca = ativosCatalogoB3();
     carteira = [];
     const fichasFinanceiras: Record<string, FichaFinanceiraCompleta> = {};
     for (const atv of biblioteca) {
@@ -650,13 +755,14 @@ export const ServicePersistence = {
     currentBlockReason = undefined;
     // Primeira execução: não há associações a preservar; passar [] evita a
     // leitura de preservação (mesmo motivo da migração acima).
-    this.salvarEstado({ biblioteca, carteira, fichasFinanceiras, historicoFichas, vinculosManuais: [] });
+    this.salvarEstado({ biblioteca, carteira, fichasFinanceiras, historicoFichas, vinculosManuais: [], catalogoB3: { versao: CATALOGO_B3_VERSAO, excluidos: [] } });
 
     return {
       biblioteca,
       carteira,
       fichasFinanceiras,
       historicoFichas,
+      catalogoB3: { versao: CATALOGO_B3_VERSAO, excluidos: [] },
       storageAvailable,
       isMemoryOnly: sessionIsMemoryOnly,
       quotaWarning: false,
@@ -675,6 +781,7 @@ export const ServicePersistence = {
       historicoFichas?: FichaHistoricoItem[];
       lotesImportacao?: LoteImportacao[];
       vinculosManuais?: VinculoIdentidadeAtivo[];
+      catalogoB3?: EstadoCatalogoB3;
     },
     forcarRecuperacao = false
   ): StorageOperationResult {
@@ -708,6 +815,21 @@ export const ServicePersistence = {
         }
       }
 
+      // Catálogo B3 (versão semeada + exclusões): mesma regra de preservação
+      // das associações manuais — gravação parcial nunca apaga o registro,
+      // senão ativos excluídos pelo usuário ressuscitariam na próxima abertura.
+      let catalogoB3 = estado.catalogoB3;
+      if (catalogoB3 === undefined) {
+        try {
+          const rawAtual = safeGetItem(UNIFIED_STORAGE_KEY);
+          if (rawAtual !== null) {
+            catalogoB3 = validarEstadoCatalogoB3(JSON.parse(rawAtual)?.catalogoB3);
+          }
+        } catch {
+          catalogoB3 = undefined;
+        }
+      }
+
       const unified: UnifiedPlatformState = {
         app: 'Plataforma Fundamentalista B3',
         schemaVersion: 1,
@@ -718,7 +840,8 @@ export const ServicePersistence = {
         fichasFinanceiras: estado.fichasFinanceiras,
         historicoFichas: estado.historicoFichas,
         lotesImportacao: estado.lotesImportacao,
-        vinculosManuais
+        vinculosManuais,
+        catalogoB3
       };
 
       const unifiedJson = JSON.stringify(unified);
@@ -1018,6 +1141,23 @@ export const ServicePersistence = {
       vinculosManuaisAtuais = [];
     }
 
+    // Catálogo B3: idem — extraído do snapshot já capturado. Sem registro
+    // anterior, grava a versão atual como semeada para a restauração não
+    // disparar a migração do catálogo no meio da conferência pós-gravação
+    // (o backup restaurado é a biblioteca que o usuário escolheu).
+    let catalogoB3Atual: EstadoCatalogoB3 = { versao: CATALOGO_B3_VERSAO, excluidos: [] };
+    try {
+      const bruto = snapshotBrutoAnterior.modified.includes(UNIFIED_STORAGE_KEY)
+        ? snapshotBrutoAnterior.memoryValues[UNIFIED_STORAGE_KEY]
+        : snapshotBrutoAnterior.values[UNIFIED_STORAGE_KEY];
+      if (typeof bruto === 'string') {
+        catalogoB3Atual =
+          validarEstadoCatalogoB3(JSON.parse(bruto)?.catalogoB3) ?? catalogoB3Atual;
+      }
+    } catch {
+      // mantém o padrão acima
+    }
+
     let sucesso = false;
     let rollbackExecutado = false;
     let rollbackFalhou = false;
@@ -1042,7 +1182,8 @@ export const ServicePersistence = {
         carteira: backupNormalizado.carteira,
         fichasFinanceiras: fichasObj,
         historicoFichas: backupNormalizado.historicoFichas,
-        vinculosManuais: vinculosManuaisAtuais
+        vinculosManuais: vinculosManuaisAtuais,
+        catalogoB3: catalogoB3Atual
       }, true);
 
       // 5. Verificar o resultado efetivo da persistência
@@ -1098,6 +1239,27 @@ export const ServicePersistence = {
         erro: err?.message || 'Falha durante a restauração do backup.',
         isMemoryOnly: sessionIsMemoryOnly
       };
+    }
+  },
+
+  /**
+   * Registra a exclusão de um ativo do catálogo para ele não ressuscitar na
+   * próxima abertura/migração. Atualiza só o campo catalogoB3 do estado
+   * gravado, preservando todo o resto como está.
+   */
+  registrarExclusaoCatalogoB3(ticker: string): void {
+    try {
+      const raw = safeGetItem(UNIFIED_STORAGE_KEY);
+      if (raw === null) return;
+      const atual = JSON.parse(raw);
+      const anterior = validarEstadoCatalogoB3(atual?.catalogoB3);
+      const excluidos = new Set(anterior?.excluidos ?? []);
+      excluidos.add(ticker.toUpperCase().trim());
+      atual.catalogoB3 = { versao: CATALOGO_B3_VERSAO, excluidos: [...excluidos] };
+      safeSetItem(UNIFIED_STORAGE_KEY, JSON.stringify(atual));
+    } catch {
+      // Sem registro, a exclusão vale para a sessão; a migração só volta a
+      // acrescentar o ativo se uma nova versão do catálogo for publicada.
     }
   },
 

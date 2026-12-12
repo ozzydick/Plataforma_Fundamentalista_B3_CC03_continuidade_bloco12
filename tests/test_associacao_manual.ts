@@ -74,12 +74,12 @@ const BIBLIOTECA: AtivoFundamentalista[] = [
 
 function pendenciaB3(): ItemPreviaImportacaoBasePublica {
   return {
-    id: 'pend_b3_WEGE3',
-    ticker: 'WEGE3',
-    identificadorOrigem: 'BRWEGEACNOR0',
-    isin: 'BRWEGEACNOR0',
+    id: 'pend_b3_ZZZZ3',
+    ticker: 'ZZZZ3',
+    identificadorOrigem: 'BRZZZZACNOR0',
+    isin: 'BRZZZZACNOR0',
     cnpj: null,
-    nomeOrigem: 'WEG',
+    nomeOrigem: 'EMPRESA FICTICIA',
     classe: null,
     status: 'PENDENTE_CORRESPONDENCIA',
     criterioReconciliacao: 'SEM_CORRESPONDENCIA',
@@ -88,7 +88,7 @@ function pendenciaB3(): ItemPreviaImportacaoBasePublica {
     dataReferenciaContabil: null,
     alertaDatasDiferentes: false,
     camposAusentesPreservadosNull: [],
-    ressalvas: ['Ativo B3 WEGE3 sem vínculo na Biblioteca.'],
+    ressalvas: ['Ativo B3 ZZZZ3 sem vínculo na Biblioteca.'],
     motivosRejeicao: []
   };
 }
@@ -109,9 +109,9 @@ function pendenciaB3(): ItemPreviaImportacaoBasePublica {
     `ticker=${res.vinculo?.ticker}`
   );
   assert(
-    res.vinculo?.isin === 'BRWEGEACNOR0' &&
-      res.vinculo?.idPendenciaOrigem === 'pend_b3_WEGE3' &&
-      res.vinculo?.identificadorOrigemVinculado === 'BRWEGEACNOR0' &&
+    res.vinculo?.isin === 'BRZZZZACNOR0' &&
+      res.vinculo?.idPendenciaOrigem === 'pend_b3_ZZZZ3' &&
+      res.vinculo?.identificadorOrigemVinculado === 'BRZZZZACNOR0' &&
       typeof res.vinculo?.criadoEm === 'string',
     'AM1.2', 'Vínculo registra ISIN, id da pendência, identificador e data',
     `criadoEm=${res.vinculo?.criadoEm}`
@@ -135,7 +135,7 @@ function pendenciaB3(): ItemPreviaImportacaoBasePublica {
   const lista = aplicarAssociacaoManual([], res.vinculo!);
   const mapa = construirMapaVinculos(BIBLIOTECA, lista);
   const rec = reconciliarRegistroB3(
-    { ticker: 'WEGE3', isin: 'BRWEGEACNOR0', nomeResumido: 'WEG' } as never,
+    { ticker: 'ZZZZ3', isin: 'BRZZZZACNOR0', nomeResumido: 'WEG' } as never,
     mapa
   );
   assert(
@@ -148,7 +148,7 @@ function pendenciaB3(): ItemPreviaImportacaoBasePublica {
   // Sem o vínculo, o mesmo registro fica pendente.
   const mapaSem = construirMapaVinculos(BIBLIOTECA, []);
   const recSem = reconciliarRegistroB3(
-    { ticker: 'WEGE3', isin: 'BRWEGEACNOR0', nomeResumido: 'WEG' } as never,
+    { ticker: 'ZZZZ3', isin: 'BRZZZZACNOR0', nomeResumido: 'WEG' } as never,
     mapaSem
   );
   assert(
@@ -230,12 +230,12 @@ function pendenciaB3(): ItemPreviaImportacaoBasePublica {
 // ===========================================================================
 {
   const pendencia: ItemPreviaImportacaoBasePublica = {
-    id: 'pend_dfp_84.429.695/0001-11',
+    id: 'pend_dfp_12.345.678/0001-95',
     ticker: null,
-    identificadorOrigem: '84.429.695/0001-11',
+    identificadorOrigem: '12.345.678/0001-95',
     isin: null,
-    cnpj: '84.429.695/0001-11',
-    nomeOrigem: 'WEG S.A.',
+    cnpj: '12.345.678/0001-95',
+    nomeOrigem: 'EMPRESA FICTICIA S.A.',
     classe: 'AÇÃO',
     status: 'PENDENTE_CORRESPONDENCIA',
     criterioReconciliacao: 'SEM_CORRESPONDENCIA',
@@ -257,7 +257,7 @@ function pendenciaB3(): ItemPreviaImportacaoBasePublica {
   const lista = aplicarAssociacaoManual([], res.vinculo!);
   const mapa = construirMapaVinculos(BIBLIOTECA, lista);
   const rec = reconciliarCompanhiaDfpCvm(
-    { cnpjCia: '84.429.695/0001-11', denomCia: 'WEG S.A.' } as never,
+    { cnpjCia: '12.345.678/0001-95', denomCia: 'EMPRESA FICTICIA S.A.' } as never,
     mapa
   );
   assert(
@@ -364,7 +364,7 @@ function pendenciaB3(): ItemPreviaImportacaoBasePublica {
   assert(
     resCnpj.ok === false &&
       resCnpj.precisaConfirmacao === true &&
-      resCnpj.avisos.some((a) => a.includes('PETR4')),
+      resCnpj.avisos.some((a) => a.includes('PETR')),
     'AM6.2', 'CNPJ do catálogo apontando para outro ticker exige confirmação',
     resCnpj.avisos.join(' | ')
   );
@@ -411,11 +411,11 @@ function pendenciaB3(): ItemPreviaImportacaoBasePublica {
     vinculosExistentes: []
   });
   const lista = aplicarAssociacaoManual([], res.vinculo!);
-  const { vinculos: aposDesfazer, removido } = desfazerAssociacaoManual(lista, 'pend_b3_WEGE3');
+  const { vinculos: aposDesfazer, removido } = desfazerAssociacaoManual(lista, 'pend_b3_ZZZZ3');
   assert(removido === true && aposDesfazer.length === 0, 'AM8.1', 'Desfazer remove a associação');
   const mapa = construirMapaVinculos(BIBLIOTECA, aposDesfazer);
   const rec = reconciliarRegistroB3(
-    { ticker: 'WEGE3', isin: 'BRWEGEACNOR0', nomeResumido: 'WEG' } as never,
+    { ticker: 'ZZZZ3', isin: 'BRZZZZACNOR0', nomeResumido: 'WEG' } as never,
     mapa
   );
   assert(rec.reconciliado === false, 'AM8.2', 'Após desfazer, o registro volta a ficar pendente');
@@ -446,8 +446,8 @@ function pendenciaB3(): ItemPreviaImportacaoBasePublica {
   );
   const bom = validarVinculoManual({
     ticker: 'petr4', classe: 'AÇÃO', origemVinculo: 'ASSOCIACAO_MANUAL',
-    isin: 'BRWEGEACNOR0', criadoEm: '2026-12-10T12:00:00.000Z',
-    idPendenciaOrigem: 'pend_b3_WEGE3', identificadorOrigemVinculado: 'BRWEGEACNOR0'
+    isin: 'BRZZZZACNOR0', criadoEm: '2026-12-10T12:00:00.000Z',
+    idPendenciaOrigem: 'pend_b3_ZZZZ3', identificadorOrigemVinculado: 'BRZZZZACNOR0'
   });
   assert(
     bom.valido === true && bom.vinculo?.ticker === 'PETR4',
@@ -477,7 +477,7 @@ function pendenciaB3(): ItemPreviaImportacaoBasePublica {
   );
   const carregado = ServicePersistence.carregarEstado();
   const achado = (carregado.vinculosManuais ?? []).find(
-    (v) => v.idPendenciaOrigem === 'pend_b3_WEGE3'
+    (v) => v.idPendenciaOrigem === 'pend_b3_ZZZZ3'
   );
   assert(
     achado?.ticker === 'PETR4' && achado?.origemVinculo === 'ASSOCIACAO_MANUAL',
@@ -492,7 +492,7 @@ function pendenciaB3(): ItemPreviaImportacaoBasePublica {
   );
   const carregado2 = ServicePersistence.carregarEstado();
   assert(
-    (carregado2.vinculosManuais ?? []).some((v) => v.idPendenciaOrigem === 'pend_b3_WEGE3'),
+    (carregado2.vinculosManuais ?? []).some((v) => v.idPendenciaOrigem === 'pend_b3_ZZZZ3'),
     'AM10.4', 'Gravação parcial preserva os vínculos manuais já gravados'
   );
   // Limpeza do estado de teste.
@@ -527,12 +527,12 @@ function pendenciaB3(): ItemPreviaImportacaoBasePublica {
 // ===========================================================================
 {
   const pendencia: ItemPreviaImportacaoBasePublica = {
-    id: 'pend_fii_28.757.546/0001-00',
+    id: 'pend_fii_12.345.678/0001-95',
     ticker: null,
-    identificadorOrigem: '28.757.546/0001-00',
+    identificadorOrigem: '12.345.678/0001-95',
     isin: null,
-    cnpj: '28.757.546/0001-00',
-    nomeOrigem: 'XP MALLS FII',
+    cnpj: '12.345.678/0001-95',
+    nomeOrigem: 'FUNDO FICTICIO FII',
     classe: 'FII',
     status: 'PENDENTE_CORRESPONDENCIA',
     criterioReconciliacao: 'SEM_CORRESPONDENCIA',
@@ -554,7 +554,7 @@ function pendenciaB3(): ItemPreviaImportacaoBasePublica {
   const lista = aplicarAssociacaoManual([], res.vinculo!);
   const mapa = construirMapaVinculos(BIBLIOTECA, lista);
   const rec = reconciliarFiiCvm(
-    { cnpjFundoClasse: '28.757.546/0001-00', codigoIsin: null, nomeFundoClasse: 'XP MALLS FII' } as never,
+    { cnpjFundoClasse: '12.345.678/0001-95', codigoIsin: null, nomeFundoClasse: 'FUNDO FICTICIO FII' } as never,
     mapa
   );
   assert(

@@ -111,7 +111,8 @@ console.log('--- INICIANDO BATERIA DE TESTES CC01.1.1 ---');
   // b3_cart ausente (null)
 
   const estado = ServicePersistence.carregarEstado();
-  const bibPreservada = estado.biblioteca.length === 1 && estado.biblioteca[0].ticker === 'VALE3';
+  const valePreservada = estado.biblioteca.find((a) => a.ticker === 'VALE3');
+  const bibPreservada = valePreservada?.cotacao === 62.4 && valePreservada?.origem === 'M' && estado.biblioteca.length > 1;
   const cartVazia = estado.carteira.length === 0;
 
   const status = bibPreservada && cartVazia ? 'Aprovado' : 'Reprovado';
@@ -119,7 +120,7 @@ console.log('--- INICIANDO BATERIA DE TESTES CC01.1.1 ---');
     id: 'T02',
     cenario: 'Biblioteca existente e carteira ausente',
     dados: 'b3_bib com VALE3; b3_cart ausente (null)',
-    esperado: 'Biblioteca de VALE3 preservada intacta; carteira mantida vazia sem corrupção',
+    esperado: 'VALE3 preservada intacta e catálogo completo acrescentado; carteira mantida vazia sem corrupção',
     observado: `Biblioteca preservada: ${bibPreservada} (${estado.biblioteca[0]?.ticker}); Carteira vazia: ${cartVazia}`,
     status
   });
@@ -372,9 +373,9 @@ console.log('--- INICIANDO BATERIA DE TESTES CC01.1.1 ---');
   const resProcessamento = ServicePersistence.processarArquivoBackup('{ json_quebrado: 123');
   // Verifica se o estado anterior no storage continua 100% preservado
   const estadoAposFalha = ServicePersistence.carregarEstado();
+  const valeAposFalha = estadoAposFalha.biblioteca.find((a) => a.ticker === 'VALE3');
   const preservouOriginal =
-    estadoAposFalha.biblioteca.length === 1 &&
-    estadoAposFalha.biblioteca[0].ticker === 'VALE3' &&
+    valeAposFalha?.cotacao === 60 &&
     estadoAposFalha.carteira.length === 1;
 
   const status = !resProcessamento.valido && preservouOriginal ? 'Aprovado' : 'Reprovado';

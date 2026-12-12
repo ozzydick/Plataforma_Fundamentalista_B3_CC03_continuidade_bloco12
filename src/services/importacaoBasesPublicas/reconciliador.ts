@@ -13,12 +13,14 @@ import {
   VinculoIdentidadeAtivo
 } from './types';
 import { normalizarCnpj, normalizarIsin } from './normalizador';
+import { CATALOGO_B3_COMPLETO } from '../catalogoB3';
 
 /**
- * Cadastro oficial homologado de vínculos inequívocos (ISIN + CNPJ + Ticker + Classe + Especificação)
- * para ativos B3 e amostra real de homologação CC03.1 (BBAS3, ITUB4, HGLG11, MXRF11, SNAG11, PETR4, VALE3, B3SA3)
+ * Vínculos homologados manualmente na CC03.1 (BBAS3, ITUB4, HGLG11, MXRF11,
+ * SNAG11, PETR4, VALE3, B3SA3), com modalidade/tipo confirmados. Eles têm
+ * precedência sobre o catálogo gerado abaixo.
  */
-export const VINCULOS_IDENTIDADE_OFICIAIS: VinculoIdentidadeAtivo[] = [
+const VINCULOS_HOMOLOGADOS_CC03: VinculoIdentidadeAtivo[] = [
   {
     ticker: 'BBAS3',
     classe: 'AÇÃO',
@@ -93,6 +95,37 @@ export const VINCULOS_IDENTIDADE_OFICIAIS: VinculoIdentidadeAtivo[] = [
     origemVinculo: 'CATALOGO_HOMOLOGADO'
   }
 ];
+
+const ESPECIFICACOES_VINCULO = new Set(['ON', 'PN', 'PNA', 'PNB', 'UNT', 'CI']);
+
+/**
+ * Cadastro oficial de vínculos inequívocos de TODOS os ativos do catálogo
+ * completo B3/CVM (ações + FIIs listados + SNAG11): ticker, classe, ISIN e,
+ * quando a ligação oficial é inequívoca, CNPJ/código CVM (ver
+ * CATALOGO_B3_FONTES.md). É o que permite COTAHIST/DFP/informe reconhecerem
+ * qualquer ativo listado sem pendência por falta de cadastro — mantida a
+ * proibição de vínculo por nome. Os 8 homologados da CC03.1 prevalecem.
+ */
+export const VINCULOS_IDENTIDADE_OFICIAIS: VinculoIdentidadeAtivo[] = (() => {
+  const porTicker = new Map<string, VinculoIdentidadeAtivo>();
+  for (const i of CATALOGO_B3_COMPLETO) {
+    porTicker.set(i.ticker, {
+      ticker: i.ticker,
+      classe: i.classe,
+      isin: i.isin,
+      ...(i.cnpj ? { cnpj: i.cnpj } : {}),
+      ...(i.cdCvm ? { cdCvm: i.cdCvm } : {}),
+      ...(ESPECIFICACOES_VINCULO.has(i.especificacao)
+        ? { especificacaoEsperada: i.especificacao as VinculoIdentidadeAtivo['especificacaoEsperada'] }
+        : {}),
+      origemVinculo: 'CATALOGO_HOMOLOGADO'
+    });
+  }
+  for (const v of VINCULOS_HOMOLOGADOS_CC03) {
+    porTicker.set(v.ticker, v);
+  }
+  return [...porTicker.values()];
+})();
 
 /**
  * Monta mapa consolidado de vínculos combinando vínculos oficiais e associações manuais explícitas do usuário

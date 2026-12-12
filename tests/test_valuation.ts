@@ -501,7 +501,8 @@ runTest('T29', 'Ativo sem data de referência: não atribuir data atual', () => 
   ServicePersistence.limparTodasChaves();
   mockNodeLocalStorage.setItem(LEGACY_KEY_BIB, JSON.stringify([rawSemData]));
   const estadoMigrado = ServicePersistence.carregarEstado();
-  assert(estadoMigrado.biblioteca.length === 1 && estadoMigrado.biblioteca[0].dataReferencia === '', 'Migração legada deve preservar ausência de dataReferencia');
+  const wegeMigrado = estadoMigrado.biblioteca.find((a) => a.ticker === 'WEGE3');
+  assert(wegeMigrado !== undefined && wegeMigrado.dataReferencia === '', 'Migração legada deve preservar ausência de dataReferencia (catálogo completo é acrescentado sem sobrescrever)');
 
   const backupPayload = {
     app: 'Plataforma Fundamentalista B3',

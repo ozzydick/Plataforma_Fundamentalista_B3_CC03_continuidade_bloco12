@@ -167,6 +167,8 @@ export interface AtivoFundamentalista {
   nome: string;
   classe: ClasseAtivo;
   cotacao: number;
+  /** Data do pregão da cotação (AAAA-MM-DD), quando conhecida. */
+  cotacaoData?: string;
   lpa: number | null;
   vpa: number | null;
   dpa: number | null;
@@ -211,6 +213,8 @@ export interface UnifiedPlatformState {
   lotesImportacao?: LoteImportacao[];
   /** Associações manuais de pendências (origem ASSOCIACAO_MANUAL). */
   vinculosManuais?: import('../services/importacaoBasesPublicas/types').VinculoIdentidadeAtivo[];
+  /** Catálogo completo B3 já semeado nesta biblioteca + exclusões do usuário. */
+  catalogoB3?: { versao: string; excluidos: string[] };
 }
 
 export type IntegrityStatus =
@@ -237,6 +241,7 @@ export interface AppState {
   lotesImportacao?: LoteImportacao[];
   /** Associações manuais de pendências (origem ASSOCIACAO_MANUAL). */
   vinculosManuais?: import('../services/importacaoBasesPublicas/types').VinculoIdentidadeAtivo[];
+  catalogoB3?: { versao: string; excluidos: string[] };
   storageAvailable: boolean;
   isMemoryOnly: boolean;
   quotaWarning: boolean;

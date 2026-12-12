@@ -104,7 +104,7 @@ console.log('--- INICIANDO BATERIA OFICIAL DE TESTES CC01.1.2 ---');
   if (resVal.valido && resVal.dados) {
     ServicePersistence.salvarEstado(resVal.dados);
     const estado = ServicePersistence.carregarEstado();
-    restaurou = estado.biblioteca.length === 2 && estado.carteira.length === 1;
+    restaurou = estado.biblioteca.length >= 2 && estado.carteira.length === 1; // catálogo completo é acrescentado na leitura
   }
 
   const aprovado = resVal.valido && restaurou;
@@ -138,7 +138,7 @@ console.log('--- INICIANDO BATERIA OFICIAL DE TESTES CC01.1.2 ---');
 
   const resVal = validateBackupContent(backupSemBib);
   const estadoAtual = ServicePersistence.carregarEstado();
-  const preservouLocal = estadoAtual.biblioteca.length === 1 && estadoAtual.biblioteca[0].ticker === 'VALE3';
+  const preservouLocal = estadoAtual.biblioteca.some((a) => a.ticker === 'VALE3' && a.cotacao === 60);
 
   const aprovado = !resVal.valido && preservouLocal && !!resVal.erro?.includes('biblioteca');
   resultados.push({

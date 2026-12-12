@@ -2133,6 +2133,19 @@ export const ServiceCalculation = {
         patrimonioLiquido: null,
         dividaLiquida: null
       };
+    } else if (ativo.classe === 'FII' && ativo.cotacao === 0 && ativo.vpa === null) {
+      // Ativo só com identidade (catálogo B3/CVM): modalidade desconhecida.
+      // Nasce como 'outros' aguardando importação — nunca presume 'tijolo'.
+      ficha.dadosFII = {
+        modalidade: 'outros',
+        outros: {
+          valorPatrimonialCota: null,
+          cotacao: 0,
+          resultadoDistribuivel: null,
+          participacaoAtivos: '',
+          descricao: 'Aguardando importação das bases B3/CVM.'
+        }
+      };
     } else if (ativo.classe === 'FII') {
       ficha.dadosFII = {
         modalidade: 'tijolo',

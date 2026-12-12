@@ -90,8 +90,11 @@ export function validateTipoFIAGRO(tipo: unknown): TipoFIAGRO | null {
 export function normalizeTicker(ticker: unknown): string | null {
   if (typeof ticker !== 'string') return null;
   const limpo = ticker.toUpperCase().trim();
-  // Padrão B3: Letra inicial seguida de 3 caracteres alfanuméricos e 1 a 2 dígitos numéricos (ex: PETR4, BBAS3, KNCR11, B3SA3)
-  const regexTicker = /^[A-Z][A-Z0-9]{3}[0-9]{1,2}$/;
+  // Padrão B3: 4 caracteres alfanuméricos + 1 a 2 dígitos, com letra final
+  // opcional. Cobre os formatos reais do cadastro de instrumentos, incl.
+  // tickers iniciados por dígito (0FEA11, 2WAV3) e com sufixo de classe
+  // (LTEL3B, FKEN11B), além dos comuns (PETR4, BBAS3, KNCR11, B3SA3).
+  const regexTicker = /^[A-Z0-9]{4}[0-9]{1,2}[A-Z]?$/;
   if (!regexTicker.test(limpo)) return null;
   return limpo;
 }
@@ -279,6 +282,10 @@ export function validateAtivo(raw: any): { valido: boolean; ativo?: AtivoFundame
 
   const origem = sanitizeString(raw.origem, '');
   const dataReferencia = sanitizeString(raw.dataReferencia, '');
+  const cotacaoData =
+    typeof raw.cotacaoData === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(raw.cotacaoData.trim())
+      ? raw.cotacaoData.trim()
+      : undefined;
 
   return {
     valido: true,
@@ -287,6 +294,7 @@ export function validateAtivo(raw: any): { valido: boolean; ativo?: AtivoFundame
       nome,
       classe,
       cotacao,
+      ...(cotacaoData ? { cotacaoData } : {}),
       lpa,
       vpa,
       dpa,

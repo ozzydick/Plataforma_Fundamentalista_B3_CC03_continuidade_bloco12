@@ -57,6 +57,12 @@ import {
   formatarDataVinculo
 } from './services/associacoesManuais';
 import { Chart, registerables } from 'chart.js';
+import {
+  aplicarCotacoes,
+  ultimaDataCotacao,
+  formatarDataBr,
+  type RespostaCotacoes
+} from './services/cotacoesAutomaticas';
 
 Chart.register(...registerables);
 
@@ -220,6 +226,9 @@ export default function App() {
   // --- BIBLIOTECA STATE ---
   const [buscaBiblioteca, setBuscaBiblioteca] = useState<string>('');
   const [filtroClasseBiblioteca, setFiltroClasseBiblioteca] = useState<string>('TODOS');
+  // Catálogo completo tem mais de mil ativos: renderiza em lotes de 100.
+  const [limiteBiblioteca, setLimiteBiblioteca] = useState<number>(100);
+  const [atualizandoCotacoes, setAtualizandoCotacoes] = useState<boolean>(false);
 
   // --- CARTEIRA FORM STATE ---
   const [cartTickerInput, setCartTickerInput] = useState<string>('');
@@ -611,6 +620,61 @@ export default function App() {
   };
 
   // Confirmação antes de excluir ativo da biblioteca
+  // Cotação automática: busca o fechamento do último pregão na B3 via
+  // /api/cotacoes e aplica de uma vez. Falha não grava nada.
+  const handleAtualizarCotacoes = async () => {
+    if (atualizandoCotacoes) return;
+    if (!ServicePersistence.permiteGravacao()) {
+      addToast(`Atualização bloqueada: armazenamento no estado "${ServicePersistence.getStatusIntegridade()}".`, 'erro');
+      return;
+    }
+    setAtualizandoCotacoes(true);
+    try {
+      const resp = await fetch('/api/cotacoes');
+      const corpo = await resp.json().catch(() => null);
+      if (!resp.ok || !corpo || corpo.erro) {
+        throw new Error(corpo?.erro || 'Não foi possível buscar as cotações na B3 agora.');
+      }
+      const resultado = aplicarCotacoes(biblioteca, corpo as RespostaCotacoes);
+      const estadoAtual = ServicePersistence.carregarEstado();
+      const fichas = { ...(estadoAtual.fichasFinanceiras || {}) };
+      for (const ativo of resultado.biblioteca) {
+        const ficha = fichas[ativo.ticker];
+        if (ficha && ativo.cotacaoData === resultado.pregao) {
+          fichas[ativo.ticker] = { ...ficha, cotacao: ativo.cotacao, cotacaoManual: false };
+        }
+      }
+      const gravacao = ServicePersistence.salvarEstado({
+        biblioteca: resultado.biblioteca,
+        carteira,
+        fichasFinanceiras: fichas,
+        historicoFichas: estadoAtual.historicoFichas,
+        lotesImportacao: estadoAtual.lotesImportacao
+      });
+      if (!gravacao.success && !gravacao.memoryOnly) {
+        throw new Error(gravacao.error || 'Falha ao gravar as cotações atualizadas.');
+      }
+      setBiblioteca(resultado.biblioteca);
+      addToast(
+        `Cotações do pregão de ${formatarDataBr(resultado.pregao)} aplicadas: ` +
+          `${resultado.atualizados} ativos atualizados` +
+          (resultado.semNegociacao > 0
+            ? `, ${resultado.semNegociacao} sem negociação mantiveram a última cotação`
+            : '') +
+          (resultado.conflitos > 0 ? `, ${resultado.conflitos} com conflito não foram alterados` : '') +
+          '.',
+        'sucesso'
+      );
+    } catch (e: any) {
+      addToast(
+        `${e?.message || 'Não foi possível atualizar as cotações.'} Seus dados atuais foram mantidos; a importação manual continua disponível.`,
+        'erro'
+      );
+    } finally {
+      setAtualizandoCotacoes(false);
+    }
+  };
+
   const solicitarRemocaoAtivoBiblioteca = (ativo: AtivoFundamentalista) => {
     if (!ServicePersistence.permiteGravacao()) {
       addToast(`Exclusão bloqueada: Armazenamento no estado "${ServicePersistence.getStatusIntegridade()}".`, 'erro');
@@ -628,6 +692,8 @@ export default function App() {
       textoBotaoConfirmar: 'Excluir do Catálogo',
       onConfirm: () => {
         const nova = biblioteca.filter((a) => a.ticker !== ativo.ticker);
+        // Registra a exclusão para o catálogo não ressuscitar o ativo.
+        ServicePersistence.registrarExclusaoCatalogoB3(ativo.ticker);
         ServicePersistence.salvarEstado({ biblioteca: nova, carteira });
         setBiblioteca(nova);
         if (valSelectedTicker === ativo.ticker) {
@@ -2981,7 +3047,7 @@ export default function App() {
                       >
                         {fiisBiblioteca.map((a) => (
                           <option key={a.ticker} value={a.ticker}>
-                            {a.ticker} — {a.nome} (R$ {a.cotacao.toFixed(2)})
+                            {a.ticker} — {a.nome} ({a.cotacao > 0 ? `R$ ${a.cotacao.toFixed(2)}` : 'aguardando importação'})
                           </option>
                         ))}
                       </select>
@@ -3119,7 +3185,7 @@ export default function App() {
                       >
                         {fiagrosBiblioteca.map((a) => (
                           <option key={a.ticker} value={a.ticker}>
-                            {a.ticker} — {a.nome} (R$ {a.cotacao.toFixed(2)})
+                            {a.ticker} — {a.nome} ({a.cotacao > 0 ? `R$ ${a.cotacao.toFixed(2)}` : 'aguardando importação'})
                           </option>
                         ))}
                       </select>
@@ -3199,13 +3265,13 @@ export default function App() {
                 <input
                   type="text"
                   value={buscaBiblioteca}
-                  onChange={(e) => setBuscaBiblioteca(e.target.value)}
+                  onChange={(e) => { setBuscaBiblioteca(e.target.value); setLimiteBiblioteca(100); }}
                   placeholder="Pesquisar por Ticker ou Nome..."
                   className="w-full sm:w-72 input-custom rounded-xl px-3 py-2 text-sm"
                 />
                 <select
                   value={filtroClasseBiblioteca}
-                  onChange={(e) => setFiltroClasseBiblioteca(e.target.value)}
+                  onChange={(e) => { setFiltroClasseBiblioteca(e.target.value); setLimiteBiblioteca(100); }}
                   className="w-full sm:w-40 input-custom rounded-xl px-3 py-2 text-sm"
                 >
                   <option value="TODOS">Todas as Classes</option>
@@ -3215,13 +3281,34 @@ export default function App() {
                 </select>
               </div>
 
+              <span className="text-[11px] text-slate-500">
+                {ultimaDataCotacao(biblioteca)
+                  ? `Cotações do pregão de ${formatarDataBr(ultimaDataCotacao(biblioteca)!)} (fechamento, não é tempo real)`
+                  : 'Cotações ainda não atualizadas (fechamento do último pregão, não é tempo real)'}
+              </span>
               {/* Correção #1: Contador real e dinâmico, sem texto falso de 168 ativos */}
               <div className="flex flex-wrap items-center gap-3">
                 <span className="text-xs text-slate-400 font-medium">
                   Total Cadastrado:{' '}
-                  <strong className="text-white">{biblioteca.length}</strong> | Exibindo:{' '}
-                  <strong className="text-blue-400">{bibliotecaFiltrada.length}</strong>
+                  <strong className="text-white">{biblioteca.length}</strong>{' '}
+                  ({biblioteca.filter((a) => a.classe === 'AÇÃO').length} ações ·{' '}
+                  {biblioteca.filter((a) => a.classe === 'FII').length} FIIs ·{' '}
+                  {biblioteca.filter((a) => a.classe === 'FIAGRO').length} FIAGRO) | Exibindo:{' '}
+                  <strong className="text-blue-400">
+                    {Math.min(limiteBiblioteca, bibliotecaFiltrada.length)} de{' '}
+                    {bibliotecaFiltrada.length}
+                  </strong>
                 </span>
+                <button
+                  type="button"
+                  onClick={handleAtualizarCotacoes}
+                  disabled={atualizandoCotacoes}
+                  className="bg-sky-700 hover:bg-sky-600 disabled:opacity-60 text-white text-xs font-bold px-3.5 py-2 rounded-xl transition cursor-pointer flex items-center gap-1.5 shadow-md shadow-sky-950/50"
+                  title="Busca o fechamento do último pregão direto na B3 (COTAHIST diário). Não é cotação em tempo real."
+                >
+                  <span>↻</span>
+                  <span>{atualizandoCotacoes ? 'Atualizando…' : 'Atualizar cotações'}</span>
+                </button>
                 <button
                   type="button"
                   onClick={handleAbrirModalBasesPublicas}
@@ -3281,7 +3368,7 @@ export default function App() {
                         </td>
                       </tr>
                     ) : (
-                      bibliotecaFiltrada.map((ativo) => {
+                      bibliotecaFiltrada.slice(0, limiteBiblioteca).map((ativo) => {
                         const dyCalc = ativo.cotacao > 0 && ativo.dpa !== null ? (ativo.dpa / ativo.cotacao) * 100 : null;
                         const pvpCalc = ativo.cotacao > 0 && ativo.vpa !== null && ativo.vpa > 0 ? ativo.cotacao / ativo.vpa : null;
                         return (
@@ -3296,7 +3383,23 @@ export default function App() {
                               </span>
                             </td>
                             <td className="p-3.5 text-slate-200">
-                              R$ {ativo.cotacao.toFixed(2)}
+                              {ativo.cotacao > 0 ? (
+                                <span>
+                                  R$ {ativo.cotacao.toFixed(2)}
+                                  {ativo.cotacaoData && (
+                                    <span className="block text-[10px] text-slate-500">
+                                      pregão {formatarDataBr(ativo.cotacaoData)}
+                                    </span>
+                                  )}
+                                </span>
+                              ) : (
+                                <span
+                                  className="text-slate-500"
+                                  title="Ativo só com identidade do catálogo B3/CVM. Importe as bases para preencher cotação e fundamentos."
+                                >
+                                  — aguardando importação
+                                </span>
+                              )}
                             </td>
                             <td className="p-3.5 text-slate-300">
                               {ativo.lpa !== null && ativo.lpa !== 0 ? `R$ ${ativo.lpa.toFixed(2)}` : '—'}
@@ -3362,6 +3465,17 @@ export default function App() {
                   </tbody>
                 </table>
               </div>
+              {bibliotecaFiltrada.length > limiteBiblioteca && (
+                <div className="p-4 flex justify-center border-t border-slate-800">
+                  <button
+                    type="button"
+                    onClick={() => setLimiteBiblioteca((v) => v + 100)}
+                    className="bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold px-4 py-2 rounded-xl transition cursor-pointer"
+                  >
+                    Mostrar mais 100 (faltam {bibliotecaFiltrada.length - limiteBiblioteca})
+                  </button>
+                </div>
+              )}
             </div>
           </section>
         )}

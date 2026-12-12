@@ -471,7 +471,7 @@ async function runTests() {
   const recCnpj = reconciliarCompanhiaDfpCvm(ciaBbas, mapaVinc);
   assert(
     recCnpj.reconciliado &&
-      recCnpj.vinculos[0]?.ticker === 'BBAS3' &&
+      recCnpj.vinculos.some((v) => v.ticker === 'BBAS3') &&
       recCnpj.criterio === 'CNPJ_VINCULO_VALIDADO',
     'T24',
     'Correspondência por CNPJ validado quando há vínculo inequívoco cadastrado'

@@ -310,7 +310,7 @@ async function runTestSuite() {
               unifiedApos !== null &&
               legBibApos === null &&
               legCartApos === null &&
-              estMigrado.biblioteca.length === 1 &&
+              estMigrado.biblioteca.length > 1 &&
               estMigrado.carteira.length === 1),
       `Migração unificada com sucesso e chaves legadas removidas`
     );

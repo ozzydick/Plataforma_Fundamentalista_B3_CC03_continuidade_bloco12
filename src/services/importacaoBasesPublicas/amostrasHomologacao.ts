@@ -100,12 +100,20 @@ export function construirLinhaCotahist245(params: {
 }
 
 export function construirHeaderCotahist245(nomeInterno = 'COTAHIST.2026', dataGeracao = '20261030'): string {
-  const prefix = `00${nomeInterno.padEnd(13, ' ')}BOVESPA ${dataGeracao.padEnd(8, ' ')}`;
+  // CC03.3 — item médio 14 (regressão revelada pelo validador passar a
+  // consultar b3Final.valido): o nome interno do layout COTAHIST tem 13
+  // posições. 'COTAHIST.A2026' tem 14 caracteres e padEnd(13) NÃO trunca —
+  // o nome transbordava 1 posição e corrompia a data de geração do header
+  // (lida como "2026103") e o total do trailer, tornando o arquivo anual
+  // de referência inválido. Trunca para 13 antes de completar.
+  const prefix = `00${nomeInterno.slice(0, 13).padEnd(13, ' ')}BOVESPA ${dataGeracao.padEnd(8, ' ')}`;
   return prefix.padEnd(245, ' ');
 }
 
 export function construirTrailerCotahist245(totalLinhas: number, nomeInterno = 'COTAHIST.2026', dataGeracao = '20261030'): string {
-  const prefix = `99${nomeInterno.padEnd(13, ' ')}BOVESPA ${dataGeracao.padEnd(8, ' ')}${String(totalLinhas).padStart(11, '0')}`;
+  // CC03.3 — item médio 14: mesmo truncamento do header (ver acima) — sem
+  // ele, o total do trailer era lido deslocado e divergia das linhas lidas.
+  const prefix = `99${nomeInterno.slice(0, 13).padEnd(13, ' ')}BOVESPA ${dataGeracao.padEnd(8, ' ')}${String(totalLinhas).padStart(11, '0')}`;
   return prefix.padEnd(245, ' ');
 }
 
@@ -271,8 +279,12 @@ export function gerarTextoCotahistAnualReferencia(): string {
   const datas = [
     { dt: '20260331', bbas: 26.90, itub: 33.40, hglg: 156.20, mxrf: 9.72, snag: 9.98 },
     { dt: '20260630', bbas: 27.40, itub: 34.25, hglg: 157.50, mxrf: 9.78, snag: 10.04 },
-    { dt: '20260930', bbas: 27.95, itub: 35.10, hglg: 158.20, mxrf: 9.82, snag: 10.09 },
-    { dt: '20261030', bbas: 16.47, itub: 38.69, hglg: 149.50, mxrf: 8.88, snag: 9.58 }
+    { dt: '20260930', bbas: 27.95, itub: 35.10, hglg: 158.20, mxrf: 9.82, snag: 10.09 }
+    // CC03.3 — item médio 12: o pregão 2026-10-30 NÃO é gerado com valores
+    // calculados aqui — ele reutiliza as 5 linhas do arquivo diário de
+    // referência, byte a byte. Diário e anual descrevem o mesmo pregão, e
+    // a conferência diário↔anual (agora com 9 campos) exige que os dois
+    // concordem em todos os campos conferidos para as datas comuns.
   ];
 
   const linhas01: string[] = [];
@@ -375,6 +387,18 @@ export function gerarTextoCotahistAnualReferencia(): string {
       })
     );
   }
+
+  // CC03.3 — item médio 12: o pregão 2026-10-30 do anual é o mesmo do
+  // diário (linhas reutilizadas, não recalculadas) — ver comentário em
+  // `datas` acima. Fracionário (BBAS3F) e opção (BBASK290) ficam fora:
+  // só entram os 5 tickers do lote padrão.
+  const tickersPadrao = new Set(['BBAS3', 'ITUB4', 'HGLG11', 'MXRF11', 'SNAG11']);
+  const linhasDiario1030 = gerarTextoCotahistDiarioReferencia()
+    .split(/\r?\n/)
+    .filter(
+      (l) => l.startsWith('01') && l.slice(2, 10) === '20261030' && tickersPadrao.has(l.slice(12, 24).trim())
+    );
+  linhas01.push(...linhasDiario1030);
 
   const trailer = construirTrailerCotahist245(linhas01.length + 2, 'COTAHIST.A2026', '20261030');
   return [header, ...linhas01, trailer].join('\r\n') + '\r\n';

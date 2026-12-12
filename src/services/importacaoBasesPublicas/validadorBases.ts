@@ -15,6 +15,7 @@ import { calcularIndicadoresFicha, gerarFichaPadraoAtivo } from '../calculation'
 import {
   ConferenciaCotahistDiarioVsAnual,
   DemonstrativoCompanhiaDfpCvm,
+  GatesQualidadeImportacao,
   ItemPreviaImportacaoBasePublica,
   ItemRelatorioHomologacaoCC03,
   MetricasStreamingExecucao,
@@ -206,6 +207,106 @@ export function validarSeparacaoEstritaCamposFinanceiros(
 }
 
 /**
+ * CC03.2 — item crítico 3: avalia os gates de qualidade de um lote de importação.
+ *
+ * Função pura (sem I/O), para que os critérios possam ser testados isoladamente.
+ * Um lote só é confirmável quando aprovado === true. Antes desta correção, a única
+ * condição era "≥1 item no lote" — um lote com 90% das linhas rejeitadas ou uma
+ * DFP sem nenhuma conta casada era confirmado como APROVADO.
+ *
+ * Limites: taxaMaximaRejeicao (padrão 10%) aplica-se à taxa global e a cada arquivo
+ * individual reconhecido. Os contadores usados são os de arquivosAnalisados
+ * (registrosAceitos/registrosRejeitados); fontes cujo contador ainda não é
+ * preenchido pelo parser contribuem com 0 — o gate é conservador no sentido de
+ * nunca bloquear por falta de contador, mas bloqueia sempre que os contadores
+ * existentes mostram rejeição acima do limite.
+ */
+export function avaliarGatesQualidadeImportacao(args: {
+  arquivos: Array<{
+    nomeArquivo: string;
+    reconhecido?: boolean;
+    registrosAceitos?: number;
+    registrosRejeitados?: number;
+  }>;
+  totalRegistrosLidos: number;
+  itensReconciliados: number;
+  itensRejeitados: number;
+  dfpProcessado: boolean;
+  dfpContasCasadas: number;
+  taxaMaximaRejeicao?: number;
+  /**
+   * CC03.3 — item médio 12: divergências da conferência diário↔anual.
+   * Qualquer divergência bloqueia a confirmação da importação.
+   */
+  divergenciasConferencia?: string[];
+}): GatesQualidadeImportacao {
+  const taxaMaximaRejeicao = args.taxaMaximaRejeicao ?? 0.1;
+  const bloqueios: string[] = [];
+
+  let totalAceitos = 0;
+  let totalRejeitados = 0;
+  for (const arq of args.arquivos) {
+    const aceitos = Math.max(0, arq.registrosAceitos ?? 0);
+    const rejeitados = Math.max(0, arq.registrosRejeitados ?? 0);
+    totalAceitos += aceitos;
+    totalRejeitados += rejeitados;
+    const base = aceitos + rejeitados;
+    if (base > 0 && arq.reconhecido !== false) {
+      const taxaArquivo = rejeitados / base;
+      if (taxaArquivo > taxaMaximaRejeicao) {
+        bloqueios.push(
+          `Arquivo "${arq.nomeArquivo}": taxa de rejeição ${(taxaArquivo * 100).toFixed(1)}% (${rejeitados} de ${base} registros) acima do máximo permitido de ${(taxaMaximaRejeicao * 100).toFixed(0)}%.`
+        );
+      }
+    }
+  }
+
+  const baseGlobal = totalAceitos + totalRejeitados;
+  const taxaRejeicao = baseGlobal > 0 ? totalRejeitados / baseGlobal : 0;
+  if (baseGlobal > 0 && taxaRejeicao > taxaMaximaRejeicao) {
+    bloqueios.push(
+      `Taxa de rejeição global ${(taxaRejeicao * 100).toFixed(1)}% (${totalRejeitados} de ${baseGlobal} registros) acima do máximo permitido de ${(taxaMaximaRejeicao * 100).toFixed(0)}%.`
+    );
+  }
+
+  if (args.totalRegistrosLidos === 0 && args.itensReconciliados === 0) {
+    bloqueios.push('Nenhum registro foi lido dos arquivos enviados; não há o que confirmar.');
+  }
+  if (args.itensReconciliados === 0 && args.itensRejeitados > 0) {
+    bloqueios.push(
+      `Nenhum item reconciliado e ${args.itensRejeitados} item(ns) rejeitado(s); não há itens válidos para confirmar.`
+    );
+  }
+  if (args.dfpProcessado && args.dfpContasCasadas === 0) {
+    bloqueios.push(
+      'DFP processada sem nenhuma conta contábil casada (nenhum indicador extraído com valor); a base contábil não sustenta a importação.'
+    );
+  }
+  // CC03.3 — item médio 12: divergência entre o arquivo diário e o anual
+  // da B3 bloqueia a confirmação — os dois arquivos deveriam trazer os
+  // mesmos valores para o mesmo pregão; confirmar com dados conflitantes
+  // contaminaria a Biblioteca.
+  const divergenciasConferencia = args.divergenciasConferencia || [];
+  if (divergenciasConferencia.length > 0) {
+    bloqueios.push(
+      `Os arquivos diário e anual da B3 divergem em ${divergenciasConferencia.length} ponto(s) (${divergenciasConferencia.slice(0, 3).join(' | ')}${divergenciasConferencia.length > 3 ? ' ...' : ''}). Confira qual arquivo está correto antes de confirmar.`
+    );
+  }
+
+  return {
+    taxaMaximaRejeicao,
+    totalRegistrosLidos: args.totalRegistrosLidos,
+    totalRegistrosAceitos: totalAceitos,
+    totalRegistrosRejeitados: totalRejeitados,
+    taxaRejeicao,
+    dfpProcessado: args.dfpProcessado,
+    dfpContasCasadas: args.dfpContasCasadas,
+    bloqueios,
+    aprovado: bloqueios.length === 0
+  };
+}
+
+/**
  * Executa o pipeline completo de leitura incremental por streaming, descompactação ZIP em blocos,
  * identificação, parsing progressivo, normalização, reconciliação, validação e montagem da prévia
  * (Modo Homologação) sem carregar arquivos grandes integralmente na memória e sem alterar a Biblioteca.
@@ -222,6 +323,8 @@ export async function processarBasesPublicasParaPrevia(params: {
   limiteMemoriaBytes?: number;
   signal?: AbortSignal;
   onProgress?: (info: ProgressoImportacaoBasePublica) => void;
+  /** CC03.2 — item crítico 3: limites dos gates de qualidade (padrão: taxa máxima de rejeição 10%). */
+  gatesQualidade?: { taxaMaximaRejeicao?: number };
 }): Promise<PreviaImportacaoBasesPublicas> {
   const inicioMs = Date.now();
   const memoriaInicialBytes = obterUsoMemoriaAtualBytes();
@@ -262,8 +365,24 @@ export async function processarBasesPublicasParaPrevia(params: {
     string,
     { reg: RegistroCotahistB3; tipoFonte: 'B3_COTAHIST_DIARIO' | 'B3_COTAHIST_ANUAL'; nomeArquivo: string }
   > = {};
-  const registrosPregaoDiario3010: Record<string, RegistroCotahistB3> = {};
-  const registrosPregaoAnual3010: Record<string, RegistroCotahistB3> = {};
+  /**
+   * CC03.3 — item médio 12: registros de pregão por DATA, separados por
+   * fonte, para a conferência diário↔anual generalizada (qualquer data
+   * comum entre os arquivos, não só 2026-10-30). A data de referência
+   * legada continua incluída via registrosPregaoPorData do parser.
+   */
+  const registrosPregaoDiarioPorData: Record<string, Record<string, RegistroCotahistB3>> = {};
+  const registrosPregaoAnualPorData: Record<string, Record<string, RegistroCotahistB3>> = {};
+  const mesclarPregaoPorData = (
+    destino: Record<string, Record<string, RegistroCotahistB3>>,
+    origem: Record<string, Record<string, RegistroCotahistB3>> | undefined
+  ): void => {
+    if (!origem) return;
+    for (const data of Object.keys(origem)) {
+      if (!destino[data]) destino[data] = {};
+      Object.assign(destino[data], origem[data]);
+    }
+  };
 
   let totalRegistrosLidos = 0;
   const hashesVistos = new Map<string, string>();
@@ -462,6 +581,14 @@ export async function processarBasesPublicasParaPrevia(params: {
           processarLinha: (linha: string, numeroLinha: number) => void;
         } | null = null;
         let numeroLinhaEntrada = 0;
+        // CC03.3 — item médio 9: foto dos erros de cada acumulador CVM
+        // antes desta entrada, para atribuir os erros novos a ESTE arquivo
+        // (aceitos = linhas lidas − linhas rejeitadas, por arquivo).
+        const errosCvmAntes = {
+          dfp: acumuladorDfp.erros.length,
+          fii: acumuladorFii.erros.length,
+          fiagro: acumuladorFiagro.erros.length
+        };
 
         try {
           const resStream = await processarStreamLinhasIncremental({
@@ -544,10 +671,10 @@ export async function processarBasesPublicasParaPrevia(params: {
 
           if (acumB3) {
             const b3Final = (acumB3 as AcumuladorCotahistB3Incremental).finalizar();
+            // CC03.3 — item médio 14: total REAL de erros, sem o teto de 200 da lista exibida.
+            const totalErrosB3 = b3Final.totalErros ?? b3Final.erros.length;
             registrosLidosNoZip += b3Final.totalLinhasLidas;
-            registrosAceitosNoZip += b3Final.totalRegistrosMercadoVista;
-            registrosRejeitadosNoZip += b3Final.erros.length;
-            totalRegistrosLidos += b3Final.totalRegistrosMercadoVista;
+            registrosRejeitadosNoZip += totalErrosB3;
 
             for (const d of b3Final.datasEncontradas || []) datasZip.add(d);
             for (const e of b3Final.erros) errosZip.push(e);
@@ -556,30 +683,60 @@ export async function processarBasesPublicasParaPrevia(params: {
               if (av.includes('duplicado')) conflitosEDuplicidades.push(av);
             }
 
-            if (b3Final.registrosPregaoReferencia) {
-              for (const tk of Object.keys(b3Final.registrosPregaoReferencia)) {
-                if (b3Final.tipoFonte === 'B3_COTAHIST_DIARIO') {
-                  registrosPregaoDiario3010[tk] = b3Final.registrosPregaoReferencia[tk];
-                } else {
-                  registrosPregaoAnual3010[tk] = b3Final.registrosPregaoReferencia[tk];
+            if (!b3Final.valido) {
+              // CC03.3 — item médio 14: arquivo B3 inválido NÃO alimenta a
+              // prévia como se fosse válido — nenhum registro dele entra em
+              // ultimoB3PorTicker nem na conferência diário↔anual, e o
+              // arquivo fica marcado como não reconhecido (errosZip não vazio).
+              errosZip.push(
+                `Arquivo B3 "${entZip.nomeArquivo}" inválido (${totalErrosB3} erro(s); ex.: ${b3Final.erros[0] ?? 'sem detalhe'}). Os registros deste arquivo NÃO foram incorporados à prévia.`
+              );
+            } else {
+              registrosAceitosNoZip += b3Final.totalRegistrosMercadoVista;
+              totalRegistrosLidos += b3Final.totalRegistrosMercadoVista;
+
+              // CC03.3 — item médio 12: alimenta a conferência por data.
+              if (b3Final.tipoFonte === 'B3_COTAHIST_DIARIO') {
+                mesclarPregaoPorData(registrosPregaoDiarioPorData, b3Final.registrosPregaoPorData);
+              } else {
+                mesclarPregaoPorData(registrosPregaoAnualPorData, b3Final.registrosPregaoPorData);
+              }
+
+              for (const tick of Object.keys(b3Final.ultimoRegistroPorTicker)) {
+                const reg = b3Final.ultimoRegistroPorTicker[tick];
+                const existente = ultimoB3PorTicker[tick];
+                if (!existente || reg.dataPregaoIso >= existente.reg.dataPregaoIso) {
+                  ultimoB3PorTicker[tick] = {
+                    reg,
+                    tipoFonte: b3Final.tipoFonte,
+                    nomeArquivo: `${entrada.nomeArquivo} -> ${entZip.nomeArquivo}`
+                  };
                 }
               }
             }
-
-            for (const tick of Object.keys(b3Final.ultimoRegistroPorTicker)) {
-              const reg = b3Final.ultimoRegistroPorTicker[tick];
-              const existente = ultimoB3PorTicker[tick];
-              if (!existente || reg.dataPregaoIso >= existente.reg.dataPregaoIso) {
-                ultimoB3PorTicker[tick] = {
-                  reg,
-                  tipoFonte: b3Final.tipoFonte,
-                  nomeArquivo: `${entrada.nomeArquivo} -> ${entZip.nomeArquivo}`
-                };
-              }
-            }
           } else if (tipoEntrada && tipoEntrada !== 'NAO_RECONHECIDO') {
-            registrosLidosNoZip += Math.max(0, numeroLinhaEntrada - 1);
-            registrosAceitosNoZip += Math.max(0, numeroLinhaEntrada - 1);
+            // CC03.3 — item médio 9: aceitos/rejeitados REAIS por arquivo.
+            // Antes, todas as linhas eram somadas como aceitas. Cada erro
+            // do parser corresponde a uma linha rejeitada (o parser para
+            // na primeira falha da linha); se o arquivo foi rejeitado por
+            // colunas obrigatórias ausentes (item 8), TODAS as linhas são
+            // rejeitadas, pois nada foi importado.
+            const linhasDados = Math.max(0, numeroLinhaEntrada - 1);
+            const errosNovos =
+              tipoEntrada === 'CVM_DFP'
+                ? acumuladorDfp.erros.slice(errosCvmAntes.dfp)
+                : tipoEntrada === 'CVM_FII'
+                  ? acumuladorFii.erros.slice(errosCvmAntes.fii)
+                  : acumuladorFiagro.erros.slice(errosCvmAntes.fiagro);
+            const arquivoRejeitadoPorColunas = errosNovos.some((e) =>
+              e.includes('colunas obrigatórias')
+            );
+            const rejeitados = arquivoRejeitadoPorColunas
+              ? linhasDados
+              : Math.min(errosNovos.length, linhasDados);
+            registrosLidosNoZip += linhasDados;
+            registrosAceitosNoZip += linhasDados - rejeitados;
+            registrosRejeitadosNoZip += rejeitados;
           } else {
             errosZip.push(
               `Arquivo interno "${entZip.nomeArquivo}" em "${entrada.nomeArquivo}" não reconhecido como base B3 ou CVM.`
@@ -626,6 +783,14 @@ export async function processarBasesPublicasParaPrevia(params: {
       let numeroLinha = 0;
       const errosPlano: string[] = [];
       const avisosPlano: string[] = [];
+      // CC03.3 — item médio 9: foto dos erros CVM antes deste arquivo,
+      // para atribuir os erros novos a ele e popular errosPlano (antes,
+      // errosPlano era declarado e nunca populado — rejeitados sempre 0).
+      const errosCvmAntesPlano = {
+        dfp: acumuladorDfp.erros.length,
+        fii: acumuladorFii.erros.length,
+        fiagro: acumuladorFiagro.erros.length
+      };
 
       try {
         const resStream = await processarStreamLinhasIncremental({
@@ -724,28 +889,38 @@ export async function processarBasesPublicasParaPrevia(params: {
           });
         } else if (acumB3) {
           const b3Final = (acumB3 as AcumuladorCotahistB3Incremental).finalizar();
-          totalRegistrosLidos += b3Final.totalRegistrosMercadoVista;
+          // CC03.3 — item médio 14: total REAL de erros, sem o teto de 200.
+          const totalErrosB3 = b3Final.totalErros ?? b3Final.erros.length;
+          if (b3Final.valido) {
+            totalRegistrosLidos += b3Final.totalRegistrosMercadoVista;
+          } else {
+            // CC03.3 — item médio 14: arquivo B3 inválido NÃO alimenta a
+            // prévia como se fosse válido (mesma regra do caminho ZIP).
+            errosPlano.push(
+              `Arquivo B3 "${entrada.nomeArquivo}" inválido (${totalErrosB3} erro(s); ex.: ${b3Final.erros[0] ?? 'sem detalhe'}). Os registros deste arquivo NÃO foram incorporados à prévia.`
+            );
+          }
           for (const av of b3Final.avisos) {
             if (av.includes('duplicado')) conflitosEDuplicidades.push(av);
           }
-          if (b3Final.registrosPregaoReferencia) {
-            for (const tk of Object.keys(b3Final.registrosPregaoReferencia)) {
-              if (b3Final.tipoFonte === 'B3_COTAHIST_DIARIO') {
-                registrosPregaoDiario3010[tk] = b3Final.registrosPregaoReferencia[tk];
-              } else {
-                registrosPregaoAnual3010[tk] = b3Final.registrosPregaoReferencia[tk];
+          if (b3Final.valido) {
+            // CC03.3 — item médio 12: alimenta a conferência por data.
+            mesclarPregaoPorData(
+              b3Final.tipoFonte === 'B3_COTAHIST_DIARIO'
+                ? registrosPregaoDiarioPorData
+                : registrosPregaoAnualPorData,
+              b3Final.registrosPregaoPorData
+            );
+            for (const tick of Object.keys(b3Final.ultimoRegistroPorTicker)) {
+              const reg = b3Final.ultimoRegistroPorTicker[tick];
+              const existente = ultimoB3PorTicker[tick];
+              if (!existente || reg.dataPregaoIso >= existente.reg.dataPregaoIso) {
+                ultimoB3PorTicker[tick] = {
+                  reg,
+                  tipoFonte: b3Final.tipoFonte,
+                  nomeArquivo: entrada.nomeArquivo
+                };
               }
-            }
-          }
-          for (const tick of Object.keys(b3Final.ultimoRegistroPorTicker)) {
-            const reg = b3Final.ultimoRegistroPorTicker[tick];
-            const existente = ultimoB3PorTicker[tick];
-            if (!existente || reg.dataPregaoIso >= existente.reg.dataPregaoIso) {
-              ultimoB3PorTicker[tick] = {
-                reg,
-                tipoFonte: b3Final.tipoFonte,
-                nomeArquivo: entrada.nomeArquivo
-              };
             }
           }
           arquivosAnalisados.push({
@@ -756,15 +931,33 @@ export async function processarBasesPublicasParaPrevia(params: {
             hashSha256,
             codificacaoDetectada: resStream.codificacaoDetectada,
             tipoFonte: b3Final.tipoFonte,
-            reconhecido: true,
-            quantidadeRegistros: b3Final.totalRegistrosMercadoVista,
-            registrosAceitos: b3Final.totalRegistrosMercadoVista,
-            registrosRejeitados: b3Final.erros.length,
+            reconhecido: b3Final.valido,
+            quantidadeRegistros: b3Final.valido ? b3Final.totalRegistrosMercadoVista : 0,
+            registrosAceitos: b3Final.valido ? b3Final.totalRegistrosMercadoVista : 0,
+            registrosRejeitados: totalErrosB3,
             datasReferenciaEncontradas: b3Final.datasEncontradas || [],
-            erros: b3Final.erros,
+            erros: b3Final.valido ? b3Final.erros : [...b3Final.erros, ...errosPlano],
             avisos: b3Final.avisos
           });
         } else {
+          // CC03.3 — item médio 9: aceitos/rejeitados REAIS (mesma regra
+          // do caminho ZIP): os erros novos do acumulador CVM deste arquivo
+          // passam a popular errosPlano; arquivo rejeitado por colunas
+          // obrigatórias ausentes tem todas as linhas como rejeitadas.
+          const linhasDados = Math.max(0, numeroLinha - 1);
+          const errosNovos =
+            tipoFontePlano === 'CVM_DFP'
+              ? acumuladorDfp.erros.slice(errosCvmAntesPlano.dfp)
+              : tipoFontePlano === 'CVM_FII'
+                ? acumuladorFii.erros.slice(errosCvmAntesPlano.fii)
+                : acumuladorFiagro.erros.slice(errosCvmAntesPlano.fiagro);
+          errosPlano.push(...errosNovos);
+          const arquivoRejeitadoPorColunas = errosNovos.some((e) =>
+            e.includes('colunas obrigatórias')
+          );
+          const rejeitadosPlano = arquivoRejeitadoPorColunas
+            ? linhasDados
+            : Math.min(errosNovos.length, linhasDados);
           arquivosAnalisados.push({
             nomeArquivo: entrada.nomeArquivo,
             tamanhoBytes: fonteBinaria.tamanhoTotal,
@@ -774,9 +967,9 @@ export async function processarBasesPublicasParaPrevia(params: {
             codificacaoDetectada: resStream.codificacaoDetectada,
             tipoFonte: tipoFontePlano,
             reconhecido: true,
-            quantidadeRegistros: Math.max(0, numeroLinha - 1),
-            registrosAceitos: Math.max(0, numeroLinha - 1),
-            registrosRejeitados: errosPlano.length,
+            quantidadeRegistros: linhasDados,
+            registrosAceitos: linhasDados - rejeitadosPlano,
+            registrosRejeitados: rejeitadosPlano,
             datasReferenciaEncontradas: [],
             erros: errosPlano,
             avisos: avisosPlano
@@ -841,6 +1034,15 @@ export async function processarBasesPublicasParaPrevia(params: {
   }
 
   // Finaliza acumuladores CVM
+  // CC03.3 — item médio 9: anexa erros/avisos globais do acumulador sem
+  // duplicar os que o arquivo já registrou por conta própria, e NÃO
+  // sobrescreve mais registrosRejeitados com o total global (antes, cada
+  // arquivo CVM recebia o total de erros de TODOS os arquivos do tipo).
+  const anexarSemDuplicar = (destino: string[], novos: string[]): void => {
+    for (const item of novos) {
+      if (!destino.includes(item)) destino.push(item);
+    }
+  };
   const resDfp =
     acumuladorDfp.arquivosProcessados.length > 0 ? acumuladorDfp.finalizar() : null;
   if (resDfp) {
@@ -851,9 +1053,8 @@ export async function processarBasesPublicasParaPrevia(params: {
     for (const arqAn of arquivosAnalisados) {
       if (arqAn.tipoFonte === 'CVM_DFP') {
         arqAn.datasReferenciaEncontradas = datasDfp;
-        arqAn.erros.push(...resDfp.erros);
-        arqAn.avisos.push(...resDfp.avisos);
-        arqAn.registrosRejeitados = resDfp.erros.length;
+        anexarSemDuplicar(arqAn.erros, resDfp.erros);
+        anexarSemDuplicar(arqAn.avisos, resDfp.avisos);
       }
     }
   }
@@ -869,9 +1070,8 @@ export async function processarBasesPublicasParaPrevia(params: {
     for (const arqAn of arquivosAnalisados) {
       if (arqAn.tipoFonte === 'CVM_FII') {
         arqAn.datasReferenciaEncontradas = datasFii;
-        arqAn.erros.push(...resFii.erros);
-        arqAn.avisos.push(...resFii.avisos);
-        arqAn.registrosRejeitados = resFii.erros.length;
+        anexarSemDuplicar(arqAn.erros, resFii.erros);
+        anexarSemDuplicar(arqAn.avisos, resFii.avisos);
       }
     }
     for (const inc of resFii.registrosIncompletos) {
@@ -892,9 +1092,8 @@ export async function processarBasesPublicasParaPrevia(params: {
     for (const arqAn of arquivosAnalisados) {
       if (arqAn.tipoFonte === 'CVM_FIAGRO') {
         arqAn.datasReferenciaEncontradas = datasFiagro;
-        arqAn.erros.push(...resFiagro.erros);
-        arqAn.avisos.push(...resFiagro.avisos);
-        arqAn.registrosRejeitados = resFiagro.erros.length;
+        anexarSemDuplicar(arqAn.erros, resFiagro.erros);
+        anexarSemDuplicar(arqAn.avisos, resFiagro.avisos);
       }
     }
     for (const conf of resFiagro.conflitosCnpjDetectados) {
@@ -904,28 +1103,78 @@ export async function processarBasesPublicasParaPrevia(params: {
     }
   }
 
-  // Conferência cruzada B3 COTAHIST Diário vs Anual para o pregão 2026-10-30 (CC03.1.1-07)
+  // Conferência cruzada B3 COTAHIST Diário vs Anual (CC03.1.1-07)
+  // CC03.3 — item médio 12: GENERALIZADA para TODAS as datas de pregão
+  // comuns entre os arquivos diário e anual (antes, só 2026-10-30, e a
+  // divergência não bloqueava nada). Compara, por ticker e por data:
+  // preços de abertura, máxima, mínima, médio e fechamento (PREABE,
+  // PREMAX, PREMIN, PREMED, PREULT), número de negócios (TOTNEG),
+  // quantidade negociada (QUATOT), volume financeiro (VOLTOT) e ISIN.
+  // Qualquer divergência vira bloqueio no gate de qualidade (abaixo) e
+  // aparece em conflitosEDuplicidades — nada é confirmado em silêncio.
+  // Com uma única data comum, o resultado mantém o formato anterior
+  // (dataPregaoConferida = a data; tickersConferidos = os tickers).
   let conferenciaCotahistDiarioVsAnual: ConferenciaCotahistDiarioVsAnual | undefined;
-  const tickersDiario3010 = Object.keys(registrosPregaoDiario3010);
-  const tickersAnual3010 = Object.keys(registrosPregaoAnual3010);
-  if (tickersDiario3010.length > 0 && tickersAnual3010.length > 0) {
-    const comuns = tickersDiario3010.filter((t) => registrosPregaoAnual3010[t] !== undefined).sort();
+  const datasComunsDiarioAnual = Object.keys(registrosPregaoDiarioPorData)
+    .filter((d) => registrosPregaoAnualPorData[d] !== undefined)
+    .sort();
+  if (datasComunsDiarioAnual.length > 0) {
     const divergencias: string[] = [];
-    for (const t of comuns) {
-      const rd = registrosPregaoDiario3010[t];
-      const ra = registrosPregaoAnual3010[t];
-      if (Math.abs(rd.preUlt - ra.preUlt) > 1e-6 || rd.isin !== ra.isin) {
-        divergencias.push(
-          `Divergência em ${t} (2026-10-30): Diário (PREULT=${rd.preUlt}, ISIN=${rd.isin}) vs Anual (PREULT=${ra.preUlt}, ISIN=${ra.isin}).`
+    const tickersConferidosSet = new Set<string>();
+    for (const dataPregao of datasComunsDiarioAnual) {
+      const diarioData = registrosPregaoDiarioPorData[dataPregao];
+      const anualData = registrosPregaoAnualPorData[dataPregao];
+      const comuns = Object.keys(diarioData)
+        .filter((t) => anualData[t] !== undefined)
+        .sort();
+      for (const t of comuns) {
+        tickersConferidosSet.add(t);
+        const rd = diarioData[t];
+        const ra = anualData[t];
+        const campos: [string, number | string, number | string][] = [
+          ['PREABE', rd.preAbe, ra.preAbe],
+          ['PREMAX', rd.preMax, ra.preMax],
+          ['PREMIN', rd.preMin, ra.preMin],
+          ['PREMED', rd.preMed, ra.preMed],
+          ['PREULT', rd.preUlt, ra.preUlt],
+          ['TOTNEG', rd.totNeg, ra.totNeg],
+          ['QUATOT', rd.quaTot, ra.quaTot],
+          ['VOLTOT', rd.volTot, ra.volTot],
+          ['ISIN', rd.isin, ra.isin]
+        ];
+        const divergentes = campos.filter(([_, a, b]) =>
+          typeof a === 'number' && typeof b === 'number'
+            ? Math.abs(a - b) > 1e-6
+            : a !== b
+        );
+        if (divergentes.length > 0) {
+          divergencias.push(
+            `Divergência em ${t} (${dataPregao}): ` +
+              divergentes
+                .map(([nome, a, b]) => `${nome} Diário=${a} vs Anual=${b}`)
+                .join('; ') +
+              '.'
+          );
+        }
+      }
+    }
+    const tickersConferidos = Array.from(tickersConferidosSet).sort();
+    conferenciaCotahistDiarioVsAnual = {
+      dataPregaoConferida:
+        datasComunsDiarioAnual.length === 1
+          ? datasComunsDiarioAnual[0]
+          : `${datasComunsDiarioAnual[0]}..${datasComunsDiarioAnual[datasComunsDiarioAnual.length - 1]} (${datasComunsDiarioAnual.length} pregões)`,
+      tickersConferidos,
+      divergenciasEncontradas: divergencias,
+      paridadeConfirmada: tickersConferidos.length > 0 && divergencias.length === 0
+    };
+    if (divergencias.length > 0) {
+      for (const div of divergencias) {
+        conflitosEDuplicidades.push(
+          `Conferência Diário vs Anual: ${div} A importação está bloqueada até a divergência ser esclarecida.`
         );
       }
     }
-    conferenciaCotahistDiarioVsAnual = {
-      dataPregaoConferida: '2026-10-30',
-      tickersConferidos: comuns,
-      divergenciasEncontradas: divergencias,
-      paridadeConfirmada: comuns.length > 0 && divergencias.length === 0
-    };
   }
 
   // Etapa 6: Reconciliação de Identidade com os ativos da Biblioteca
@@ -1176,6 +1425,10 @@ export async function processarBasesPublicasParaPrevia(params: {
     let lucroLiquidoNormalizado: ValorNormalizadoAuditavel<number | null> | undefined;
     let dividaLiquidaNormalizada: ValorNormalizadoAuditavel<number | null> | undefined;
     let quantidadeCotasOuAcoesNormalizada: ValorNormalizadoAuditavel<number | null> | undefined;
+    // Recomendações finais — FCO/CAPEX/FCL extraídos da DFP para o DCF.
+    let fluxoCaixaOperacionalNormalizado: ValorNormalizadoAuditavel<number | null> | undefined;
+    let capexNormalizado: ValorNormalizadoAuditavel<number | null> | undefined;
+    let fluxoCaixaLivreNormalizado: ValorNormalizadoAuditavel<number | null> | undefined;
     let segmentoAtuacaoFii: string | null = null;
 
     const classeFinal: ClasseAtivo = vinc.classe;
@@ -1192,6 +1445,13 @@ export async function processarBasesPublicasParaPrevia(params: {
       lucroLiquidoNormalizado = cia.indicadoresExtraidos.lucroLiquido;
       patrimonioLiquidoNormalizado = cia.indicadoresExtraidos.patrimonioLiquido;
       dividaLiquidaNormalizada = cia.indicadoresExtraidos.dividaLiquida;
+
+      // Recomendações finais — FCO (6.01), CAPEX (6.02) e FCL extraídos da DFP.
+      // null = conta não casada com segurança; nunca estimado. A ficha guarda
+      // os valores e a origem para o DCF preencher (com sobrescrita manual).
+      fluxoCaixaOperacionalNormalizado = cia.indicadoresExtraidos.fluxoCaixaOperacional;
+      capexNormalizado = cia.indicadoresExtraidos.capex;
+      fluxoCaixaLivreNormalizado = cia.indicadoresExtraidos.fluxoCaixaLivre;
 
       const espTicker =
         bundle.b3?.reg.especificacaoTipo || vinc.especificacaoEsperada || 'ON';
@@ -1457,7 +1717,27 @@ export async function processarBasesPublicasParaPrevia(params: {
           : fichaBase.dadosAcao?.patrimonioLiquido ?? null,
         dividaLiquida: bundle.dfp
           ? dividaLiquidaNormalizada?.valorNormalizado ?? null
-          : fichaBase.dadosAcao?.dividaLiquida ?? null
+          : fichaBase.dadosAcao?.dividaLiquida ?? null,
+        // Recomendações finais — FCO/CAPEX/FCL da DFP (null = não extraído).
+        // A origem auditável fica em fonteFluxoCaixa para a tela do DCF exibir.
+        fluxoCaixaOperacional: bundle.dfp
+          ? fluxoCaixaOperacionalNormalizado?.valorNormalizado ?? null
+          : fichaBase.dadosAcao?.fluxoCaixaOperacional ?? null,
+        capex: bundle.dfp
+          ? capexNormalizado?.valorNormalizado ?? null
+          : fichaBase.dadosAcao?.capex ?? null,
+        fluxoCaixaLivre: bundle.dfp
+          ? fluxoCaixaLivreNormalizado?.valorNormalizado ?? null
+          : fichaBase.dadosAcao?.fluxoCaixaLivre ?? null,
+        fonteFluxoCaixa: bundle.dfp
+          ? fluxoCaixaLivreNormalizado?.valorNormalizado !== null &&
+            fluxoCaixaLivreNormalizado?.valorNormalizado !== undefined
+            ? fluxoCaixaLivreNormalizado.fonte
+            : [fluxoCaixaOperacionalNormalizado, capexNormalizado]
+                .filter((v) => v && v.valorNormalizado !== null && v.valorNormalizado !== undefined)
+                .map((v) => v!.fonte)
+                .join('; ') || null
+          : fichaBase.dadosAcao?.fonteFluxoCaixa ?? null
       };
     } else if (classeFinal === 'FII') {
       const modFii =
@@ -1585,6 +1865,9 @@ export async function processarBasesPublicasParaPrevia(params: {
       receitaLiquidaNormalizada,
       lucroLiquidoNormalizado,
       dividaLiquidaNormalizada,
+      fluxoCaixaOperacionalNormalizado,
+      capexNormalizado,
+      fluxoCaixaLivreNormalizado,
       quantidadeCotasOuAcoesNormalizada,
       segmentoAtuacaoFii,
       camposAusentesPreservadosNull,
@@ -1642,6 +1925,37 @@ export async function processarBasesPublicasParaPrevia(params: {
   const pendentesCorrespondencia = itensPendentesCorrespondencia.length;
   const rejeitados = itensRejeitados.length;
 
+  // CC03.2 — item crítico 3: gates de qualidade do lote. Antes, a única condição
+  // para confirmar era "≥1 item no lote". Agora um lote com taxa de rejeição acima
+  // do máximo, uma DFP sem nenhuma conta casada ou nenhum item válido NÃO pode
+  // ser confirmado — nem integral, nem parcialmente.
+  let dfpContasCasadas = 0;
+  const dfpProcessado = resDfp !== null && resDfp !== undefined;
+  if (resDfp) {
+    for (const cia of Object.values(resDfp.companhiasPorCnpj)) {
+      for (const ind of Object.values(cia.indicadoresExtraidos)) {
+        if (ind && ind.valorNormalizado !== null && ind.valorNormalizado !== undefined) {
+          dfpContasCasadas++;
+        }
+      }
+    }
+  }
+  const gatesQualidade = avaliarGatesQualidadeImportacao({
+    arquivos: arquivosAnalisados,
+    totalRegistrosLidos,
+    itensReconciliados: itensReconciliados.length,
+    itensRejeitados: itensRejeitados.length,
+    dfpProcessado,
+    dfpContasCasadas,
+    taxaMaximaRejeicao: params.gatesQualidade?.taxaMaximaRejeicao,
+    divergenciasConferencia: conferenciaCotahistDiarioVsAnual?.divergenciasEncontradas
+  });
+  if (!gatesQualidade.aprovado) {
+    conflitosEDuplicidades.push(
+      ...gatesQualidade.bloqueios.map((b) => `A importação foi bloqueada: ${b}`)
+    );
+  }
+
   const payloadCompativelPersistencia: AssetImportValidationResult = {
     valido: itensPersistenciaLote.length > 0,
     formatoDetectado: 'CSV',
@@ -1650,8 +1964,9 @@ export async function processarBasesPublicasParaPrevia(params: {
     novos: itensPersistenciaLote.filter((i) => i.situacao === 'NOVO').length,
     rejeitados,
     conflitos: 0,
-    podeConfirmarIntegral: itensPersistenciaLote.length > 0 && rejeitados === 0,
-    podeConfirmarParcial: itensPersistenciaLote.length > 0,
+    podeConfirmarIntegral:
+      itensPersistenciaLote.length > 0 && rejeitados === 0 && gatesQualidade.aprovado,
+    podeConfirmarParcial: itensPersistenciaLote.length > 0 && gatesQualidade.aprovado,
     errosLinhas: itensRejeitados.flatMap((r) => r.motivosRejeicao),
     avisos: conflitosEDuplicidades,
     itensProcessados: itensPersistenciaLote,
@@ -1722,7 +2037,8 @@ export async function processarBasesPublicasParaPrevia(params: {
       pendentesCorrespondencia,
       rejeitados
     },
-    podeConfirmarImportacao: itensPersistenciaLote.length > 0,
+    podeConfirmarImportacao: itensPersistenciaLote.length > 0 && gatesQualidade.aprovado,
+    gatesQualidade,
     payloadCompativelPersistencia
   };
 }

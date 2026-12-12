@@ -137,7 +137,15 @@ export interface ResultadoParseB3Cotahist {
   tipoFonte: 'B3_COTAHIST_DIARIO' | 'B3_COTAHIST_ANUAL';
   nomeArquivo: string;
   headerNomeArquivo?: string;
+  headerEncontrado?: boolean;
   dataGeracaoHeader?: string;
+  /** CC03.2 — item crítico 4: trailer (registro "99") lido e validado. */
+  trailerEncontrado?: boolean;
+  trailerNomeArquivo?: string;
+  trailerDataGeracao?: string;
+  trailerTotalRegistros?: number | null;
+  /** true somente quando trailer presente, contagem igual às linhas lidas e sem erros. */
+  trailerConsistente?: boolean;
   totalLinhasLidas: number;
   totalRegistrosTipo01: number;
   totalRegistrosMercadoVista: number;
@@ -147,9 +155,14 @@ export interface ResultadoParseB3Cotahist {
   registros: RegistroCotahistB3[];
   ultimoRegistroPorTicker: Record<string, RegistroCotahistB3>;
   registrosPregaoReferencia?: Record<string, RegistroCotahistB3>;
+  /** CC03.3 — item médio 12: registros por data de pregão (data de referência + 31 mais recentes). */
+  registrosPregaoPorData?: Record<string, Record<string, RegistroCotahistB3>>;
   historicoPorTicker: Record<string, RegistroCotahistB3[]>;
   erros: string[];
   avisos: string[];
+  /** CC03.3 — item médio 14: totais reais de erros/avisos, sem o teto de 200 da lista exibida. */
+  totalErros?: number;
+  totalAvisos?: number;
 }
 
 /**
@@ -222,6 +235,17 @@ export interface DemonstrativoCompanhiaDfpCvm {
     lpaPnOficialCvm: ValorNormalizadoAuditavel<number | null>;
     vpaOficialCvm: ValorNormalizadoAuditavel<number | null>;
     proventosDfc: ValorNormalizadoAuditavel<number | null>;
+    /**
+     * Recomendações finais — extração DFC/DFP para o DCF (contas 6.01 e 6.02).
+     * fluxoCaixaOperacional: conta 6.01 "Caixa Líquido Atividades Operacionais".
+     * capex: subconta de 6.02 de aquisição de imobilizado, SOMENTE quando o
+     * casamento é único e inequívoco; ambíguo ou ausente => null (nunca estimado).
+     * fluxoCaixaLivre: FCO + CAPEX (CAPEX sai da DFC como valor negativo), só
+     * quando ambos foram extraídos; caso contrário null.
+     */
+    fluxoCaixaOperacional: ValorNormalizadoAuditavel<number | null>;
+    capex: ValorNormalizadoAuditavel<number | null>;
+    fluxoCaixaLivre: ValorNormalizadoAuditavel<number | null>;
   };
   avisos: string[];
 }
@@ -366,6 +390,17 @@ export interface VinculoIdentidadeAtivo {
   modalidadeFiiConfirmada?: 'tijolo' | 'papel' | 'hibrido' | 'fundo_de_fundos' | 'outros';
   tipoFiagroConfirmado?: 'CRA' | 'Terras' | 'Participações' | 'Misto';
   origemVinculo: 'CATALOGO_HOMOLOGADO' | 'FICHA_EXISTENTE' | 'ASSOCIACAO_MANUAL';
+  /**
+   * Associação manual (tela de associação de pendências): registro de auditoria
+   * da escolha explícita do usuário. `criadoEm` é a data ISO da criação;
+   * `idPendenciaOrigem` é o id do item pendente resolvido (`pend_b3_…`,
+   * `pend_dfp_…`, `pend_fii_…`, `pend_fiagro_…`) e `identificadorOrigemVinculado`
+   * é o identificador do registro (ISIN, CNPJ ou ticker) que foi vinculado.
+   * Campos opcionais: vínculos de catálogo e de ficha não os possuem.
+   */
+  criadoEm?: string;
+  idPendenciaOrigem?: string;
+  identificadorOrigemVinculado?: string;
 }
 
 export interface ItemPreviaImportacaoBasePublica {
@@ -394,6 +429,10 @@ export interface ItemPreviaImportacaoBasePublica {
   receitaLiquidaNormalizada?: ValorNormalizadoAuditavel<number | null>;
   lucroLiquidoNormalizado?: ValorNormalizadoAuditavel<number | null>;
   dividaLiquidaNormalizada?: ValorNormalizadoAuditavel<number | null>;
+  /** Recomendações finais — FCO/CAPEX/FCL extraídos da DFP (contas 6.01/6.02); null = não extraído. */
+  fluxoCaixaOperacionalNormalizado?: ValorNormalizadoAuditavel<number | null>;
+  capexNormalizado?: ValorNormalizadoAuditavel<number | null>;
+  fluxoCaixaLivreNormalizado?: ValorNormalizadoAuditavel<number | null>;
   quantidadeCotasOuAcoesNormalizada?: ValorNormalizadoAuditavel<number | null>;
   segmentoAtuacaoFii?: string | null;
   camposAusentesPreservadosNull: string[];
@@ -452,6 +491,49 @@ export interface PreviaImportacaoBasesPublicas {
   };
   podeConfirmarImportacao: boolean;
   payloadCompativelPersistencia?: AssetImportValidationResult;
+  /**
+   * CC03.2 — item crítico 3: resultado dos gates de qualidade do lote.
+   * Quando gatesQualidade.aprovado === false, podeConfirmarImportacao é false
+   * e a confirmação é bloqueada, com os motivos em gatesQualidade.bloqueios.
+   */
+  gatesQualidade?: GatesQualidadeImportacao;
+}
+
+/**
+ * CC03.2 — item crítico 3: gates de qualidade da importação de bases públicas.
+ *
+ * Critérios (todos configuráveis via taxaMaximaRejeicao; padrão 10%):
+ *  - taxa de rejeição global (linhas rejeitadas / linhas aceitas+rejeitadas) acima do
+ *    máximo bloqueia o lote — um lote com 90% de rejeição NÃO pode ser confirmado;
+ *  - DFP processada sem nenhuma conta contábil casada (nenhum indicador extraído
+ *    com valor) bloqueia o lote;
+ *  - lote sem nenhum registro lido ou sem nenhum item reconciliado (havendo
+ *    rejeitados) bloqueia o lote;
+ *  - arquivo individual com taxa de rejeição acima do máximo também bloqueia.
+ *
+ * Critérios dos status por item (não confundir com o gate do lote):
+ *  - APROVADO: sem ressalvas e sem motivos de rejeição;
+ *  - APROVADO_COM_RESSALVAS: há ressalvas (avisos não-bloqueantes, ex.: versão
+ *    múltipla de DFP, demonstração individual em vez de consolidada), mas os
+ *    gates do lote passaram;
+ *  - REJEITADO: há motivos de rejeição (ex.: contaminação de campo) ou o gate
+ *    do lote bloqueou a confirmação.
+ */
+export interface GatesQualidadeImportacao {
+  /** Taxa máxima de rejeição permitida (0.10 = 10%). */
+  taxaMaximaRejeicao: number;
+  totalRegistrosLidos: number;
+  totalRegistrosAceitos: number;
+  totalRegistrosRejeitados: number;
+  /** Rejeitados / (aceitos + rejeitados); 0 quando não há registros classificados. */
+  taxaRejeicao: number;
+  /** true quando ao menos um arquivo DFP foi processado. */
+  dfpProcessado: boolean;
+  /** Contas contábeis DFP casadas com valor extraído (0 = DFP vazia de conteúdo). */
+  dfpContasCasadas: number;
+  /** Motivos de bloqueio (vazio quando aprovado). */
+  bloqueios: string[];
+  aprovado: boolean;
 }
 
 /**

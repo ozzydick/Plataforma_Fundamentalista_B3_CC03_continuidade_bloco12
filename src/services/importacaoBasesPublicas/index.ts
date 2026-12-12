@@ -53,10 +53,13 @@ export async function processarPreviaEmWorker(
     }
 
     let finalizado = false;
+    let recebeuMensagemDoWorker = false;
+    let timerCancelamento: ReturnType<typeof setTimeout> | null = null;
     const limpar = () => {
       if (finalizado) return;
       finalizado = true;
       clearTimeout(timer);
+      if (timerCancelamento !== null) clearTimeout(timerCancelamento);
       params.signal?.removeEventListener('abort', aoAbortar);
       worker.onmessage = null;
       worker.onerror = null;
@@ -67,7 +70,31 @@ export async function processarPreviaEmWorker(
       limpar();
       reject(erro);
     };
-    const aoAbortar = () => falhar(new Error('Importação cancelada pelo usuário.'));
+    // Contrato de cancelamento (CC03.2, item crítico 5b): a promessa RESOLVE com a
+    // prévia cancelada ({ cancelado: true, podeConfirmarImportacao: false }) quando
+    // o Worker consegue informar o cancelamento, e só REJEITA quando o Worker não
+    // responde. Antes, o abort rejeitava imediatamente ("Importação cancelada pelo
+    // usuário."), o que abortava a suíte CC03 no T39 — embora o próprio Worker já
+    // produzisse a prévia cancelada. A rejeição imediata é mantida apenas quando o
+    // Worker nunca se comunicou (ex.: Worker silencioso, coberto pelo teste W03),
+    // pois nesse caso não existe prévia cancelada a devolver. Sem resposta ao
+    // CANCELAR em 30 s, desiste-se e rejeita-se com a mensagem de cancelamento.
+    const aoAbortar = () => {
+      if (finalizado) return;
+      if (!recebeuMensagemDoWorker) {
+        falhar(new Error('Importação cancelada pelo usuário.'));
+        return;
+      }
+      try {
+        worker.postMessage({ tipo: 'CANCELAR' });
+      } catch {
+        falhar(new Error('Importação cancelada pelo usuário.'));
+        return;
+      }
+      timerCancelamento = setTimeout(() => {
+        falhar(new Error('Importação cancelada pelo usuário.'));
+      }, 30_000);
+    };
     const timer = setTimeout(
       () => falhar(new Error(`Importação excedeu o tempo limite de ${Math.round(timeoutMs / 60_000)} minuto(s).`)),
       timeoutMs
@@ -76,6 +103,7 @@ export async function processarPreviaEmWorker(
     params.signal?.addEventListener('abort', aoAbortar, { once: true });
     worker.onmessage = (event: MessageEvent) => {
       if (finalizado) return;
+      recebeuMensagemDoWorker = true;
       const mensagem = event.data;
       if (!mensagem || typeof mensagem !== 'object' || typeof mensagem.tipo !== 'string') {
         falhar(new Error('O Worker retornou uma mensagem inválida.'));
@@ -142,6 +170,7 @@ export const ServiceImportacaoBasesPublicas = {
     fichasAtuais?: Record<string, FichaFinanceiraCompleta>,
     opcoes?: {
       arquivosCustomizados?: EntradaArquivoImportacaoPublica[];
+      vinculosManuais?: VinculoIdentidadeAtivo[];
       limiteMemoriaBytes?: number;
       tamanhoBlocoLeituraBytes?: number;
       tamanhoBatchLinhas?: number;
@@ -161,6 +190,7 @@ export const ServiceImportacaoBasesPublicas = {
       arquivos: pacotesZip,
       bibliotecaAtual,
       fichasAtuais,
+      vinculosManuais: opcoes?.vinculosManuais,
       modoHomologacao: true,
       limiteMemoriaBytes: opcoes?.limiteMemoriaBytes ?? 256 * 1024 * 1024,
       tamanhoBlocoLeituraBytes: opcoes?.tamanhoBlocoLeituraBytes,

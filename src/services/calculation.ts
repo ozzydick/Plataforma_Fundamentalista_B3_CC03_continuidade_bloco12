@@ -58,6 +58,40 @@ export interface BazinCalculationResult {
   limitacoesMetodologicas: string;
 }
 
+export interface DcfPremissas {
+  /** Fluxo de caixa livre (FCL) do último exercício, em R$ (total da companhia). Informado pelo usuário a partir da DFC. */
+  fluxoCaixaLivreBase: unknown;
+  /** Taxa de desconto em % a.a. (ex.: 10 = 10% a.a.). */
+  taxaDesconto: unknown;
+  /** Crescimento anual do FCL durante a projeção, em % a.a. (ex.: 5 = 5% a.a.). */
+  crescimentoFluxoCaixa: unknown;
+  /** Crescimento na perpetuidade, em % a.a. (ex.: 3 = 3% a.a.). Deve ser menor que a taxa de desconto. */
+  crescimentoPerpetuidade: unknown;
+  /** Anos de projeção explícita (1 a 30). */
+  anosProjecao: unknown;
+  /** Dívida líquida em R$ (total da companhia). Vazio = R$ 0,00 (explicitado no resultado). */
+  dividaLiquida?: unknown;
+  /** Quantidade total de ações em circulação. Vazio = valor por ação não calculado. */
+  quantidadeAcoes?: unknown;
+  /** Cotação atual em R$ (opcional; só para a margem de segurança). */
+  cotacao?: unknown;
+}
+
+export interface DcfCalculationResult {
+  valorPorAcao: number | null;
+  valorPresenteFluxos: number | null;
+  valorTerminal: number | null;
+  valorPresenteValorTerminal: number | null;
+  valorEmpresa: number | null;
+  valorEquity: number | null;
+  margemSeguranca: number | null;
+  classificacaoMargem: 'positiva' | 'zero' | 'negativa' | 'inaplicavel';
+  descricaoMargem: string;
+  motivo?: string;
+  premissasTexto: string;
+  limitacoesMetodologicas: string;
+}
+
 export interface IndicadoresCalculationResult {
   dy: number | null;
   pl: number | null;
@@ -97,6 +131,8 @@ export interface ValuationResult {
   dyStatus: 'CALCULADO' | 'SEM_PROVENTOS' | 'DADO_INDISPONIVEL' | 'COTACAO_INDISPONIVEL';
   plStatus: 'CALCULADO' | 'PREJUIZO' | 'LUCRO_ZERO_OU_INDISPONIVEL' | 'COTACAO_INDISPONIVEL';
   pvpStatus: 'CALCULADO' | 'PATRIMONIO_NEGATIVO' | 'PATRIMONIO_ZERO_OU_INDISPONIVEL' | 'COTACAO_INDISPONIVEL';
+  /** CC03.3 — item médio 15: resultado do DCF (null quando as premissas não foram informadas). */
+  dcf: DcfCalculationResult | null;
   diagnostico: {
     cenario: DiagnosticoCenario;
     tipo: 'sucesso' | 'aviso' | 'erro' | 'neutro' | 'info';
@@ -109,6 +145,7 @@ const GRAHAM_ROTULO = 'Estimativa pelo Graham Number';
 const GRAHAM_FATOR_INFO = 'O fator 22,5 representa o produto dos múltiplos de referência P/L 15 e P/VP 1,5 (15 × 1,5 = 22,5).';
 const GRAHAM_LIMITACOES = 'A metodologia possui limitações e não substitui análise de qualidade empresarial, endividamento, governança e geração de caixa.';
 const BAZIN_LIMITACOES = 'O método depende da regularidade e sustentabilidade dos proventos nos últimos 12 meses. Dividendos extraordinários não devem ser interpretados como recorrentes.';
+const DCF_LIMITACOES = 'O DCF depende integralmente das premissas informadas (fluxo de caixa base, taxa de desconto e crescimentos): pequenas mudanças nas premissas alteram muito o resultado. O fluxo de caixa livre base é informado pelo usuário a partir da DFC — a plataforma ainda não extrai FCO e CAPEX automaticamente da DFP. O modelo não avalia sozinho qualidade empresarial, endividamento, governança ou riscos setoriais.';
 const DIAGNOSTICO_LIMITACOES = 'Os modelos quantitativos de Graham e Bazin têm caráter informativo, não configuram recomendação de compra ou venda e não avaliam sozinhos qualidade empresarial, fluxo de caixa, endividamento, governança, riscos setoriais ou sustentabilidade dos lucros e proventos.';
 
 export const ServiceCalculation = {
@@ -548,6 +585,220 @@ export const ServiceCalculation = {
   },
 
   /**
+   * Fluxo de Caixa Descontado — DCF (CC03.3, item médio 15):
+   * Valor da empresa = soma dos fluxos de caixa livre projetados
+   * descontados + valor presente do valor terminal de Gordon.
+   * - FCL_t = FCL_base × (1 + g)^t, para t = 1..n
+   * - Valor terminal (Gordon) = FCL_{n+1} / (r − g_perp), com
+   *   FCL_{n+1} = FCL_n × (1 + g_perp)
+   * - Valor do equity = valor da empresa − dívida líquida
+   * - Valor por ação = valor do equity / quantidade de ações
+   * TODAS as premissas são explícitas e editáveis pelo usuário; não há
+   * nenhum default escondido. O FCL base é informado pelo usuário (a
+   * partir da DFC) porque o extrator DFP atual não extrai FCO (conta
+   * 6.01) nem CAPEX (casamento de contas 6.02 varia entre empresas) —
+   * extrair sem validar seria fingir precisão. Sem FCL base positivo,
+   * sem taxa válida ou sem crescimento na perpetuidade menor que a taxa
+   * de desconto, o modelo é inaplicável com motivo explícito.
+   */
+  calcularDcf(premissas: DcfPremissas | null | undefined): DcfCalculationResult {
+    const baseInaplicavel = (motivo: string, premissasTexto: string): DcfCalculationResult => ({
+      valorPorAcao: null,
+      valorPresenteFluxos: null,
+      valorTerminal: null,
+      valorPresenteValorTerminal: null,
+      valorEmpresa: null,
+      valorEquity: null,
+      margemSeguranca: null,
+      classificacaoMargem: 'inaplicavel',
+      descricaoMargem: '',
+      motivo,
+      premissasTexto,
+      limitacoesMetodologicas: DCF_LIMITACOES
+    });
+
+    if (!premissas || typeof premissas !== 'object') {
+      return baseInaplicavel(
+        'Inaplicável: premissas do DCF não informadas. Informe o fluxo de caixa livre base, a taxa de desconto, os crescimentos e os anos de projeção.',
+        'Premissas do DCF não informadas.'
+      );
+    }
+
+    const fclInfo = this.analisarEntradaNumerica(premissas.fluxoCaixaLivreBase);
+    const taxaInfo = this.analisarEntradaNumerica(premissas.taxaDesconto);
+    const crescInfo = this.analisarEntradaNumerica(premissas.crescimentoFluxoCaixa);
+    const perpInfo = this.analisarEntradaNumerica(premissas.crescimentoPerpetuidade);
+    const anosInfo = this.analisarEntradaNumerica(premissas.anosProjecao);
+    const dividaInfo = this.analisarEntradaNumerica(premissas.dividaLiquida);
+    const acoesInfo = this.analisarEntradaNumerica(premissas.quantidadeAcoes);
+
+    if (fclInfo.status === 'VAZIO') {
+      return baseInaplicavel(
+        'Inaplicável: fluxo de caixa livre base não informado. Informe o FCL do último exercício (em R$, total da companhia), obtido na DFC.',
+        'FCL base não informado.'
+      );
+    }
+    if (fclInfo.status === 'INVALIDO' || fclInfo.status === 'ZERO' || fclInfo.status === 'NEGATIVO') {
+      return baseInaplicavel(
+        'Inaplicável: fluxo de caixa livre base deve ser um valor positivo em R$ (FCL ≤ 0 inviabiliza o DCF).',
+        'FCL base inválido.'
+      );
+    }
+    if (taxaInfo.status === 'VAZIO') {
+      return baseInaplicavel(
+        'Inaplicável: taxa de desconto não informada. Informe a taxa em % a.a. (ex.: 10 = 10% a.a.).',
+        'Taxa de desconto não informada.'
+      );
+    }
+    if (taxaInfo.status !== 'POSITIVO') {
+      return baseInaplicavel(
+        'Inaplicável: taxa de desconto deve ser um valor entre 0% e 100% a.a.',
+        'Taxa de desconto inválida.'
+      );
+    }
+    const taxa = taxaInfo.valor! / 100;
+    if (!(taxa > 0) || taxa >= 1) {
+      return baseInaplicavel(
+        'Inaplicável: taxa de desconto deve ser maior que 0% e menor que 100% a.a.',
+        'Taxa de desconto inválida.'
+      );
+    }
+    if (crescInfo.status === 'VAZIO') {
+      return baseInaplicavel(
+        'Inaplicável: crescimento do fluxo de caixa não informado. Informe o crescimento anual em % a.a. (ex.: 5 = 5% a.a.).',
+        'Crescimento do FCL não informado.'
+      );
+    }
+    if (crescInfo.status === 'INVALIDO' || crescInfo.valor === null || crescInfo.valor <= -100 || crescInfo.valor >= 100) {
+      return baseInaplicavel(
+        'Inaplicável: crescimento do fluxo de caixa deve estar entre -100% e 100% a.a.',
+        'Crescimento do FCL inválido.'
+      );
+    }
+    const crescimento = crescInfo.valor / 100;
+    if (crescimento >= taxa) {
+      return baseInaplicavel(
+        'Inaplicável: o crescimento do fluxo de caixa deve ser menor que a taxa de desconto (caso contrário o valor presente diverge).',
+        'Crescimento do FCL maior ou igual à taxa de desconto.'
+      );
+    }
+    if (perpInfo.status === 'VAZIO') {
+      return baseInaplicavel(
+        'Inaplicável: crescimento na perpetuidade não informado. Informe o crescimento em % a.a. (ex.: 3 = 3% a.a.).',
+        'Crescimento na perpetuidade não informado.'
+      );
+    }
+    if (perpInfo.status === 'INVALIDO' || perpInfo.valor === null || perpInfo.valor <= -100 || perpInfo.valor >= 100) {
+      return baseInaplicavel(
+        'Inaplicável: crescimento na perpetuidade deve estar entre -100% e 100% a.a.',
+        'Crescimento na perpetuidade inválido.'
+      );
+    }
+    const perpetuidade = perpInfo.valor / 100;
+    if (perpetuidade >= taxa) {
+      return baseInaplicavel(
+        'Inaplicável: o crescimento na perpetuidade deve ser menor que a taxa de desconto (caso contrário o valor terminal de Gordon diverge).',
+        'Crescimento na perpetuidade maior ou igual à taxa de desconto.'
+      );
+    }
+    if (anosInfo.status !== 'POSITIVO' || anosInfo.valor === null || !Number.isInteger(anosInfo.valor) || anosInfo.valor < 1 || anosInfo.valor > 30) {
+      return baseInaplicavel(
+        'Inaplicável: anos de projeção devem ser um número inteiro entre 1 e 30.',
+        'Anos de projeção inválidos.'
+      );
+    }
+    const anos = anosInfo.valor;
+    if (dividaInfo.status === 'INVALIDO') {
+      return baseInaplicavel(
+        'Inaplicável: dívida líquida inválida. Informe um valor em R$ (pode ser negativa quando há caixa líquido) ou deixe em branco.',
+        'Dívida líquida inválida.'
+      );
+    }
+    // Dívida líquida vazia = R$ 0,00 — default VISÍVEL, explicitado no
+    // texto de premissas do resultado (nunca escondido).
+    const dividaLiquida = dividaInfo.valor ?? 0;
+    const dividaInformada = dividaInfo.status !== 'VAZIO';
+
+    const fclBase = fclInfo.valor!;
+    let valorPresenteFluxos = 0;
+    let fclAnoN = fclBase;
+    for (let t = 1; t <= anos; t++) {
+      const fclAno = fclBase * Math.pow(1 + crescimento, t);
+      fclAnoN = fclAno;
+      valorPresenteFluxos += fclAno / Math.pow(1 + taxa, t);
+    }
+    const fclAnoNmais1 = fclAnoN * (1 + perpetuidade);
+    const valorTerminal = fclAnoNmais1 / (taxa - perpetuidade);
+    const valorPresenteValorTerminal = valorTerminal / Math.pow(1 + taxa, anos);
+    const valorEmpresa = valorPresenteFluxos + valorPresenteValorTerminal;
+    const valorEquity = valorEmpresa - dividaLiquida;
+
+    if (
+      ![valorPresenteFluxos, valorTerminal, valorPresenteValorTerminal, valorEmpresa, valorEquity].every(
+        (v) => Number.isFinite(v)
+      )
+    ) {
+      return baseInaplicavel(
+        'Inaplicável: resultado do DCF não finito (overflow numérico). Revise as premissas.',
+        'Resultado não finito.'
+      );
+    }
+
+    const premissasTexto =
+      `FCL base R$ ${fclBase.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} · ` +
+      `taxa ${taxaInfo.valor!.toFixed(2)}% a.a. · crescimento ${crescInfo.valor!.toFixed(2)}% a.a. por ${anos} ano(s) · ` +
+      `perpetuidade ${perpInfo.valor!.toFixed(2)}% a.a. · dívida líquida R$ ${dividaLiquida.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` +
+      (dividaInformada ? '' : ' (não informada, considerada R$ 0,00)') +
+      `.`;
+
+    if (acoesInfo.status === 'VAZIO') {
+      return {
+        valorPorAcao: null,
+        valorPresenteFluxos,
+        valorTerminal,
+        valorPresenteValorTerminal,
+        valorEmpresa,
+        valorEquity,
+        margemSeguranca: null,
+        classificacaoMargem: 'inaplicavel',
+        descricaoMargem: '',
+        motivo:
+          'Valor por ação não calculado: informe a quantidade total de ações em circulação. O valor da empresa e o valor do equity acima já estão calculados.',
+        premissasTexto,
+        limitacoesMetodologicas: DCF_LIMITACOES
+      };
+    }
+    if (acoesInfo.status !== 'POSITIVO' || acoesInfo.valor === null || acoesInfo.valor <= 0) {
+      return baseInaplicavel(
+        'Inaplicável: quantidade de ações deve ser um número positivo.',
+        premissasTexto
+      );
+    }
+    const valorPorAcao = valorEquity / acoesInfo.valor;
+    if (!Number.isFinite(valorPorAcao)) {
+      return baseInaplicavel(
+        'Inaplicável: valor por ação não finito (overflow numérico). Revise as premissas.',
+        premissasTexto
+      );
+    }
+
+    const ms = this.calcularMargemSeguranca(valorPorAcao, premissas.cotacao);
+    return {
+      valorPorAcao,
+      valorPresenteFluxos,
+      valorTerminal,
+      valorPresenteValorTerminal,
+      valorEmpresa,
+      valorEquity,
+      margemSeguranca: ms.margem,
+      classificacaoMargem: ms.classificacao,
+      descricaoMargem: ms.descricao,
+      premissasTexto,
+      limitacoesMetodologicas: DCF_LIMITACOES
+    };
+  },
+
+  /**
    * Diagnóstico fundamentalista independente e informativo (Seção 8):
    * Avalia cada modelo separadamente sem recomendações de compra/venda e sem diagnóstico positivo automático.
    */
@@ -556,7 +807,9 @@ export const ServiceCalculation = {
     lpaRaw: unknown,
     vpaRaw: unknown,
     dpaRaw: unknown,
-    yieldAlvoRaw?: unknown
+    yieldAlvoRaw?: unknown,
+    /** CC03.3 — item médio 15: premissas do DCF (opcional; sem elas, dcf é null). */
+    dcfPremissasRaw?: DcfPremissas | null
   ): ValuationResult {
     const pInfo = this.analisarEntradaNumerica(precoRaw);
     const lInfo = this.analisarEntradaNumerica(lpaRaw);
@@ -566,6 +819,7 @@ export const ServiceCalculation = {
     const resGraham = this.calcularGraham(lpaRaw, vpaRaw, precoRaw);
     const resBazin = this.calcularBazin(dpaRaw, yieldAlvoRaw, precoRaw);
     const ind = this.calcularIndicadores(precoRaw, lpaRaw, vpaRaw, dpaRaw);
+    const resDcf = this.calcularDcf(dcfPremissasRaw);
 
     let cenario: DiagnosticoCenario = 'NENHUM_APLICAVEL';
     let diagTipo: ValuationResult['diagnostico']['tipo'] = 'neutro';
@@ -654,6 +908,7 @@ export const ServiceCalculation = {
       dyStatus: ind.dyStatus,
       plStatus: ind.plStatus,
       pvpStatus: ind.pvpStatus,
+      dcf: resDcf,
       diagnostico: {
         cenario,
         tipo: diagTipo,
@@ -788,6 +1043,43 @@ export const ServiceCalculation = {
       rendimentos: Math.round(rendimentos * 100) / 100,
       taxaMensalEfetiva: taxaMensal * 100
     };
+  },
+
+  /**
+   * Retorno real anual (Fisher) e patrimônio final em valores de hoje.
+   * Recomendações finais — dá uso ao campo de inflação do simulador sem tocar
+   * em `calcularJurosCompostos`: o simulador continua nominal; o retorno real
+   * é apenas uma leitura descontada da inflação, exibida ao lado do resultado.
+   * Fórmula: taxaReal = ((1 + nominal) / (1 + inflação) − 1) × 100.
+   * Retorna null quando a inflação é inválida (não numérica, < 0% ou ≥ 100%
+   * ao ano) — nesse caso a interface não exibe o bloco real, sem inventar número.
+   */
+  calcularRetornoRealAnual(
+    taxaNominalAnualRaw: unknown,
+    inflacaoAnualRaw: unknown,
+    patrimonioFinalNominal?: number,
+    anosRaw?: unknown
+  ): { valido: boolean; taxaRealAnual: number | null; patrimonioFinalReal: number | null; motivo?: string } {
+    const nominal = parseStrictNumber(taxaNominalAnualRaw, true);
+    const inflacao = parseStrictNumber(inflacaoAnualRaw, true);
+    if (nominal === null || nominal === undefined) {
+      return { valido: false, taxaRealAnual: null, patrimonioFinalReal: null, motivo: 'Taxa nominal inválida.' };
+    }
+    if (inflacao === null || inflacao === undefined || inflacao < 0 || inflacao >= 100) {
+      return { valido: false, taxaRealAnual: null, patrimonioFinalReal: null, motivo: 'Inflação esperada inválida (use de 0% a menos de 100% ao ano).' };
+    }
+    const taxaRealAnual = ((1 + nominal / 100) / (1 + inflacao / 100) - 1) * 100;
+    if (!Number.isFinite(taxaRealAnual)) {
+      return { valido: false, taxaRealAnual: null, patrimonioFinalReal: null, motivo: 'Retorno real não finito.' };
+    }
+    let patrimonioFinalReal: number | null = null;
+    if (patrimonioFinalNominal !== undefined && patrimonioFinalNominal !== null && anosRaw !== undefined) {
+      const anos = parseStrictInteger(anosRaw);
+      if (anos !== null && anos !== undefined && anos >= 0) {
+        patrimonioFinalReal = Math.round((patrimonioFinalNominal / Math.pow(1 + inflacao / 100, anos)) * 100) / 100;
+      }
+    }
+    return { valido: true, taxaRealAnual: Math.round(taxaRealAnual * 100) / 100, patrimonioFinalReal };
   },
 
   /**
@@ -1323,14 +1615,17 @@ export const ServiceCalculation = {
     }
 
     // 3. Spread Médio de Crédito (%)
+    // Correção (recomendações finais): o formato anterior prefixava '+' sempre,
+    // produzindo "+-1.50%" para spread negativo. O sinal agora acompanha o valor.
     if (papel.spreadMedio !== null && papel.spreadMedio !== undefined) {
+      const spreadFormatado = `${papel.spreadMedio >= 0 ? '+' : ''}${papel.spreadMedio.toFixed(2)}%`;
       indicadores.push({
         nome: 'Spread Médio de Crédito',
         resultado: Number(papel.spreadMedio.toFixed(2)),
-        resultadoFormatado: `+${papel.spreadMedio.toFixed(2)}%`,
+        resultadoFormatado: spreadFormatado,
         unidade: '%',
         formula: 'Taxa média ponderada acima do benchmark (CDI ou IPCA)',
-        dadosUtilizados: `Spread informado: +${papel.spreadMedio.toFixed(2)}%`,
+        dadosUtilizados: `Spread informado: ${spreadFormatado}`,
         dataReferencia: dataRefFormatada,
         situacao: 'CALCULADO'
       });
@@ -1510,19 +1805,24 @@ export const ServiceCalculation = {
    * Ficha de FIIs: Roteador por modalidade
    */
   calcularIndicadoresFII(dadosFII: DadosFII, cotacao: number, dataReferencia = ''): IndicadorFinanceiro[] {
+    // CORREÇÃO CC03.2 — item crítico 1 (P/VP fabricado): VP ausente NUNCA pode ser
+    // substituído pela cotação. Um FII sem valor patrimonial por cota deve resultar em
+    // P/VP nulo com status DADO_INSUFICIENTE (o que as funções tijolo/papel já fazem
+    // quando recebem valorPatrimonialCota: null), e não em P/VP 1.00x CALCULADO.
     if (dadosFII.modalidade === 'tijolo') {
-      const tijolo = dadosFII.tijolo || { valorPatrimonialCota: cotacao, cotacao };
+      const tijolo = dadosFII.tijolo ?? { valorPatrimonialCota: null, cotacao };
       return this.calcularIndicadoresFIITijolo(tijolo, cotacao, dataReferencia);
     }
     if (dadosFII.modalidade === 'papel') {
-      const papel = dadosFII.papel || { valorPatrimonialCota: cotacao, cotacao };
+      const papel = dadosFII.papel ?? { valorPatrimonialCota: null, cotacao };
       return this.calcularIndicadoresFIIPapel(papel, cotacao, dataReferencia);
     }
 
     // Modalidades Híbrido, FOF, Outros
-    const vpa = dadosFII.outros?.valorPatrimonialCota ?? dadosFII.tijolo?.valorPatrimonialCota ?? dadosFII.papel?.valorPatrimonialCota ?? cotacao;
+    const vpa = dadosFII.outros?.valorPatrimonialCota ?? dadosFII.tijolo?.valorPatrimonialCota ?? dadosFII.papel?.valorPatrimonialCota ?? null;
     const indicadores: IndicadorFinanceiro[] = [];
-    if (cotacao > 0 && vpa > 0) {
+    const dataRefFormatada = dataReferencia && dataReferencia.trim() !== '' ? dataReferencia : 'Não informada';
+    if (cotacao > 0 && vpa !== null && vpa > 0) {
       const pvp = cotacao / vpa;
       indicadores.push({
         nome: 'P/VP (Preço / Valor Patrimonial)',
@@ -1531,8 +1831,31 @@ export const ServiceCalculation = {
         unidade: 'x',
         formula: 'Cotação / VP Cota',
         dadosUtilizados: `Cotação: R$ ${cotacao.toFixed(2)}, VP/Cota: R$ ${vpa.toFixed(2)}`,
-        dataReferencia,
+        dataReferencia: dataRefFormatada,
         situacao: 'CALCULADO'
+      });
+    } else if (vpa !== null && vpa <= 0) {
+      indicadores.push({
+        nome: 'P/VP (Preço / Valor Patrimonial)',
+        resultado: null,
+        resultadoFormatado: 'Dado Inválido',
+        unidade: 'x',
+        formula: 'Cotação / VP Cota',
+        dadosUtilizados: `VP/Cota: R$ ${vpa}`,
+        dataReferencia: dataRefFormatada,
+        situacao: 'DADO_INVALIDO',
+        mensagem: 'Valor patrimonial por cota menor ou igual a zero.'
+      });
+    } else {
+      indicadores.push({
+        nome: 'P/VP (Preço / Valor Patrimonial)',
+        resultado: null,
+        resultadoFormatado: 'N/D',
+        unidade: 'x',
+        formula: 'Cotação / VP Cota',
+        dadosUtilizados: 'Dados insuficientes',
+        dataReferencia: dataRefFormatada,
+        situacao: 'DADO_INSUFICIENTE'
       });
     }
     return indicadores;
@@ -1758,17 +2081,21 @@ export const ServiceCalculation = {
     }
 
     if (ficha.classe === 'FII') {
+      // CORREÇÃO CC03.2 — item crítico 1 (P/VP fabricado): ficha sem dadosFII não
+      // pode presumir VP = cotação. VP ausente => null => DADO_INSUFICIENTE.
       const dados = ficha.dadosFII || {
         modalidade: 'tijolo',
-        tijolo: { valorPatrimonialCota: ficha.cotacao, cotacao: ficha.cotacao }
+        tijolo: { valorPatrimonialCota: null, cotacao: ficha.cotacao }
       };
       return this.calcularIndicadoresFII(dados, ficha.cotacao, ficha.dataReferencia);
     }
 
     if (ficha.classe === 'FIAGRO') {
+      // CORREÇÃO CC03.2 — item crítico 1 (P/VP fabricado): ficha sem dadosFIAGRO
+      // não pode presumir VPA = cotação. VPA ausente => null => DADO_INSUFICIENTE.
       const dados = ficha.dadosFIAGRO || {
         tipoFiagro: 'CRA',
-        vpa: ficha.cotacao,
+        vpa: null,
         cotacao: ficha.cotacao
       };
       return this.calcularIndicadoresFIAGRO(dados, ficha.cotacao, ficha.dataReferencia);
@@ -1870,3 +2197,4 @@ export const calcularIndicadoresFIITijolo = ServiceCalculation.calcularIndicador
 export const calcularIndicadoresFIIPapel = ServiceCalculation.calcularIndicadoresFIIPapel.bind(ServiceCalculation);
 export const calcularIndicadoresFII = ServiceCalculation.calcularIndicadoresFII.bind(ServiceCalculation);
 export const calcularIndicadoresFIAGRO = ServiceCalculation.calcularIndicadoresFIAGRO.bind(ServiceCalculation);
+export const calcularRetornoRealAnual = ServiceCalculation.calcularRetornoRealAnual.bind(ServiceCalculation);

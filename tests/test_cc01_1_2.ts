@@ -89,6 +89,7 @@ console.log('--- INICIANDO BATERIA OFICIAL DE TESTES CC01.1.2 ---');
     app: 'Plataforma Fundamentalista B3',
     version: '1.0.0-CC01.2',
     exportedAt: '2026-10-31T12:00:00.000Z',
+    metadata: { totalAtivos: 2, totalPosicoes: 1, formatVersion: 1 },
     biblioteca: [
       { ticker: 'BBAS3', nome: 'Banco do Brasil', classe: 'AÇÃO', cotacao: 28.5, lpa: 4.5, vpa: 34.0, dpa: 2.8, origem: 'M', dataReferencia: '2026-10-31' },
       { ticker: 'KNCR11', nome: 'Kinea Rendimentos', classe: 'FII', cotacao: 102.0, lpa: 0, vpa: 101.5, dpa: 12.0, origem: 'M', dataReferencia: '2026-10-31' }
@@ -131,6 +132,7 @@ console.log('--- INICIANDO BATERIA OFICIAL DE TESTES CC01.1.2 ---');
     app: 'Plataforma Fundamentalista B3',
     version: '1.0.0-CC01.2',
     exportedAt: '2026-10-31T12:00:00.000Z',
+    metadata: { totalAtivos: 0, totalPosicoes: 1, formatVersion: 1 },
     carteira: [{ id: 'pos_1', ticker: 'VALE3', qtd: 50, pm: 55, dataRegistro: '2026-10-31' }]
   };
 
@@ -162,6 +164,7 @@ console.log('--- INICIANDO BATERIA OFICIAL DE TESTES CC01.1.2 ---');
     app: 'Plataforma Fundamentalista B3',
     version: '1.0.0-CC01.2',
     exportedAt: '2026-10-31T12:00:00.000Z',
+    metadata: { totalAtivos: 1, totalPosicoes: 0, formatVersion: 1 },
     biblioteca: [{ ticker: 'B3SA3', nome: 'B3', classe: 'AÇÃO', cotacao: 11, lpa: 1, vpa: 4, dpa: 0.8, origem: 'M', dataReferencia: '2026-10-31' }]
   };
 
@@ -186,6 +189,7 @@ console.log('--- INICIANDO BATERIA OFICIAL DE TESTES CC01.1.2 ---');
     app: 'Plataforma Fundamentalista B3',
     version: '1.0.0-CC01.2',
     exportedAt: '2026-10-31T12:00:00.000Z',
+    metadata: { totalAtivos: 1, totalPosicoes: 1, formatVersion: 1 },
     biblioteca: [
       { ticker: 'BTCUSD', nome: 'Bitcoin', classe: 'CRYPTO', cotacao: 500000, lpa: 0, vpa: 0, dpa: 0, origem: 'M', dataReferencia: '2026-10-31' }
     ],
@@ -213,6 +217,7 @@ console.log('--- INICIANDO BATERIA OFICIAL DE TESTES CC01.1.2 ---');
     app: 'Plataforma Fundamentalista B3',
     version: '1.0.0-CC01.2',
     exportedAt: '2026-10-31T12:00:00.000Z',
+    metadata: { totalAtivos: 2, totalPosicoes: 0, formatVersion: 1 },
     biblioteca: [
       { ticker: 'WEGE3', nome: 'WEG S.A.', classe: 'AÇÃO', cotacao: 52, lpa: 1.8, vpa: 8, dpa: 1.2, origem: 'M', dataReferencia: '2026-10-31' },
       { ticker: 'WEGE3', nome: 'WEG Duplicada', classe: 'AÇÃO', cotacao: 52, lpa: 1.8, vpa: 8, dpa: 1.2, origem: 'M', dataReferencia: '2026-10-31' }
@@ -239,6 +244,7 @@ console.log('--- INICIANDO BATERIA OFICIAL DE TESTES CC01.1.2 ---');
     app: 'Plataforma Fundamentalista B3',
     version: '1.0.0-CC01.2',
     exportedAt: '2026-10-31T12:00:00.000Z',
+    metadata: { totalAtivos: 1, totalPosicoes: 2, formatVersion: 1 },
     biblioteca: [
       { ticker: 'ITUB4', nome: 'Itaú', classe: 'AÇÃO', cotacao: 34, lpa: 3.8, vpa: 21, dpa: 2.1, origem: 'M', dataReferencia: '2026-10-31' }
     ],
@@ -718,3 +724,15 @@ console.table(resultados.map(r => ({
 
 console.log('\n--- JSON RESULTADOS COMPLETOS ---');
 console.log(JSON.stringify(resultados, null, 2));
+
+// CC03.2 — item crítico 5d: sair com código diferente de zero quando houver
+// reprovações. Antes o processo terminava com exit 0 mesmo falhando, o que
+// escondia as falhas de qualquer pipeline. As falhas existentes NÃO foram
+// mascaradas: elas continuam reprovando e agora são visíveis no exit code.
+const totalTestesCc01_1_2 = resultados.length;
+const aprovadosCc01_1_2 = resultados.filter((r) => r.status === 'Aprovado').length;
+const reprovadosCc01_1_2 = totalTestesCc01_1_2 - aprovadosCc01_1_2;
+console.log(
+  `\nTOTAL: ${totalTestesCc01_1_2} | APROVADO: ${aprovadosCc01_1_2} | REPROVADO: ${reprovadosCc01_1_2}`
+);
+process.exit(reprovadosCc01_1_2 > 0 ? 1 : 0);

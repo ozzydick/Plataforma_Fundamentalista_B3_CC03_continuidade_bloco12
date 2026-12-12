@@ -201,6 +201,9 @@ console.log('--- INICIANDO BATERIA DE TESTES CC01.1.1 ---');
     app: 'Plataforma Fundamentalista B3',
     version: '1.0.0-CC01.1',
     exportedAt: '2026-10-30T20:00:00.000Z',
+    // CC03.3 — item médio 13: payload atualizado para o contrato canônico
+    // CC01.1.4 (metadados obrigatórios com totais e formatVersion).
+    metadata: { totalAtivos: 1, totalPosicoes: 1, formatVersion: 1 },
     biblioteca: [
       { ticker: 'BBAS3', nome: 'Banco do Brasil', classe: 'AÇÃO', cotacao: 28, lpa: 4.5, vpa: 34, dpa: 2.8, origem: 'M', dataReferencia: '2026-10-30' }
     ],
@@ -228,6 +231,10 @@ console.log('--- INICIANDO BATERIA DE TESTES CC01.1.1 ---');
     app: 'Plataforma Fundamentalista B3',
     version: '1.0.0-CC01.1',
     exportedAt: '2026-10-30T20:00:00.000Z',
+    // CC03.3 — item médio 13: metadados canônicos incluídos para que o
+    // teste falhe pelo motivo certo (array "carteira" ausente), e não por
+    // metadados ausentes.
+    metadata: { totalAtivos: 1, totalPosicoes: 0, formatVersion: 1 },
     biblioteca: [
       { ticker: 'PETR4', nome: 'Petrobras', classe: 'AÇÃO', cotacao: 38, lpa: 6, vpa: 30, dpa: 4, origem: 'M', dataReferencia: '2026-10-30' }
     ]
@@ -253,6 +260,9 @@ console.log('--- INICIANDO BATERIA DE TESTES CC01.1.1 ---');
     app: 'Plataforma Fundamentalista B3',
     version: '1.0.0-CC01.1',
     exportedAt: '2026-10-30T20:00:00.000Z',
+    // CC03.3 — item médio 13: metadados canônicos incluídos para que o
+    // teste falhe pelo motivo certo (array "biblioteca" ausente).
+    metadata: { totalAtivos: 0, totalPosicoes: 1, formatVersion: 1 },
     carteira: [
       { id: 'pos_1', ticker: 'PETR4', qtd: 100, pm: 30, dataRegistro: '2026-10-30' }
     ]
@@ -625,3 +635,15 @@ console.table(resultados.map(r => ({
   Status: r.status,
   Observado: r.observado.length > 65 ? r.observado.slice(0, 62) + '...' : r.observado
 })));
+
+// CC03.2 — item crítico 5d: sair com código diferente de zero quando houver
+// reprovações. Antes o processo terminava com exit 0 mesmo falhando, o que
+// escondia as falhas de qualquer pipeline. As falhas existentes NÃO foram
+// mascaradas: elas continuam reprovando e agora são visíveis no exit code.
+const totalTestesCc01_1_1 = resultados.length;
+const aprovadosCc01_1_1 = resultados.filter((r) => r.status === 'Aprovado').length;
+const reprovadosCc01_1_1 = totalTestesCc01_1_1 - aprovadosCc01_1_1;
+console.log(
+  `\nTOTAL: ${totalTestesCc01_1_1} | APROVADO: ${aprovadosCc01_1_1} | REPROVADO: ${reprovadosCc01_1_1}`
+);
+process.exit(reprovadosCc01_1_1 > 0 ? 1 : 0);

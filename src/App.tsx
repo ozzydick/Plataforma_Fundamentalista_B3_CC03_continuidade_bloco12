@@ -15,7 +15,8 @@ import {
   CarteiraMetricas,
   IntegrityStatus,
   AssetImportValidationResult,
-  OpcoesImportacao
+  OpcoesImportacao,
+  IndicadorFinanceiro
 } from './types';
 import {
   CATALOGO_PADRAO_B3,
@@ -44,9 +45,17 @@ import {
   RelatorioHomologacaoCC03,
   EntradaArquivoImportacaoPublica,
   VinculoIdentidadeAtivo,
+  ItemPreviaImportacaoBasePublica,
   ProgressoImportacaoBasePublica,
   gerarRelatorioHomologacaoCC03
 } from './services/importacaoBasesPublicas';
+import {
+  criarAssociacaoManual,
+  aplicarAssociacaoManual,
+  desfazerAssociacaoManual,
+  calcularResumoAssociacoes,
+  formatarDataVinculo
+} from './services/associacoesManuais';
 import { Chart, registerables } from 'chart.js';
 
 Chart.register(...registerables);
@@ -60,6 +69,10 @@ export default function App() {
   // Estado dos dados
   const [biblioteca, setBiblioteca] = useState<AtivoFundamentalista[]>([]);
   const [carteira, setCarteira] = useState<PosicaoCarteira[]>([]);
+  // Associações manuais de pendências (origem ASSOCIACAO_MANUAL): fonte da
+  // verdade é o armazenamento local (estado unificado); o modal espelha esta
+  // lista enquanto está aberto.
+  const [vinculosManuais, setVinculosManuais] = useState<VinculoIdentidadeAtivo[]>([]);
   const [isStorageSafe, setIsStorageSafe] = useState(true);
   const [isMemoryOnly, setIsMemoryOnly] = useState(false);
   const [integrityStatus, setIntegrityStatus] = useState<IntegrityStatus>('HEALTHY');
@@ -140,7 +153,7 @@ export default function App() {
     vinculosManuais: VinculoIdentidadeAtivo[];
     previa: PreviaImportacaoBasesPublicas | null;
     relatorioHomologacao: RelatorioHomologacaoCC03 | null;
-    abaDetalhe: 'reconciliados' | 'arquivos' | 'pendentes' | 'conflitos' | 'homologacao';
+    abaDetalhe: 'reconciliados' | 'arquivos' | 'pendentes' | 'conflitos' | 'homologacao' | 'associacoes';
   }>({
     isOpen: false,
     carregando: false,
@@ -153,6 +166,22 @@ export default function App() {
   });
   const abortControllerBasesRef = useRef<AbortController | null>(null);
 
+  // Tela de associação manual de pendências: ativo escolhido por pendência,
+  // confirmação pendente (sempre explícita) e confirmação de desfazer.
+  const [assocUI, setAssocUI] = useState<{
+    alvoPorPendencia: Record<string, string>;
+    confirmacao: {
+      pendencia: ItemPreviaImportacaoBasePublica;
+      vinculo: VinculoIdentidadeAtivo;
+      avisos: string[];
+    } | null;
+    desfazerId: string | null;
+  }>({
+    alvoPorPendencia: {},
+    confirmacao: null,
+    desfazerId: null
+  });
+
   // --- VALUATION FORM STATE ---
   const [valSelectedTicker, setValSelectedTicker] = useState<string>('');
   const [valTicker, setValTicker] = useState<string>('');
@@ -161,6 +190,21 @@ export default function App() {
   const [valVpa, setValVpa] = useState<string>('');
   const [valDpa, setValDpa] = useState<string>('');
   const [valYieldAlvo, setValYieldAlvo] = useState<string>('6.0');
+  // --- DCF FORM STATE (CC03.3 — item médio 15) ---
+  // Premissas EXPLÍCITAS e editáveis do fluxo de caixa descontado. Os
+  // valores iniciais (taxa 10%, crescimento 5%, perpetuidade 3%, 5 anos)
+  // são apenas um ponto de partida VISÍVEL na tela — o usuário pode (e
+  // deve) ajustá-los; nada é aplicado silenciosamente. FCL base, dívida
+  // líquida e quantidade de ações começam vazios e são informados pelo
+  // usuário (o FCL vem da DFC; a plataforma ainda não extrai FCO/CAPEX
+  // automaticamente da DFP).
+  const [valDcfFcl, setValDcfFcl] = useState<string>('');
+  const [valDcfTaxa, setValDcfTaxa] = useState<string>('10');
+  const [valDcfCrescimento, setValDcfCrescimento] = useState<string>('5');
+  const [valDcfPerpetuidade, setValDcfPerpetuidade] = useState<string>('3');
+  const [valDcfAnos, setValDcfAnos] = useState<string>('5');
+  const [valDcfDivida, setValDcfDivida] = useState<string>('');
+  const [valDcfAcoes, setValDcfAcoes] = useState<string>('');
   const [valFonteDados, setValFonteDados] = useState<{
     modo: 'BIBLIOTECA' | 'MANUAL';
     origem: string;
@@ -184,6 +228,19 @@ export default function App() {
 
   // --- FII STATE ---
   const [fiiModalidade, setFiiModalidade] = useState<'tijolo' | 'papel'>('tijolo');
+  // Recomendações finais — calculadoras de FII/FIAGRO: fundo selecionado na
+  // biblioteca (vazio = primeiro da classe). Os indicadores são calculados
+  // pelos serviços existentes (calcularIndicadoresFicha), sem fórmula nova.
+  const [fiiSelecionado, setFiiSelecionado] = useState<string>('');
+  const [fiagroSelecionado, setFiagroSelecionado] = useState<string>('');
+  // Recomendações finais — FCO/CAPEX/FCL extraídos da DFP importada para o
+  // DCF da ação selecionada no valuation (null = sem DFP importada).
+  const [dcfDfp, setDcfDfp] = useState<{
+    fco: number | null;
+    capex: number | null;
+    fcl: number | null;
+    fonte: string | null;
+  } | null>(null);
 
   // --- SIMULADOR STATE ---
   const [simInicial, setSimInicial] = useState<string>('10000');
@@ -199,11 +256,16 @@ export default function App() {
     totalAportado: number;
     rendimentos: number;
     taxaMensalEfetiva: number;
+    // Recomendações finais — retorno real (Fisher) com a inflação informada.
+    taxaRealAnual: number | null;
+    patrimonioFinalReal: number | null;
   }>({
     patrimonioFinal: 0,
     totalAportado: 0,
     rendimentos: 0,
-    taxaMensalEfetiva: 0
+    taxaMensalEfetiva: 0,
+    taxaRealAnual: null,
+    patrimonioFinalReal: null
   });
 
   const chartCanvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -225,6 +287,7 @@ export default function App() {
       const estadoCarregado: AppState = ServicePersistence.carregarEstado();
       setBiblioteca(estadoCarregado.biblioteca);
       setCarteira(estadoCarregado.carteira);
+      setVinculosManuais(estadoCarregado.vinculosManuais ?? []);
       setIsStorageSafe(estadoCarregado.storageAvailable);
       setIsMemoryOnly(estadoCarregado.isMemoryOnly || estadoCarregado.statusIntegridade === 'MEMORY_ONLY');
       setIntegrityStatus(estadoCarregado.statusIntegridade || ServicePersistence.getStatusIntegridade());
@@ -261,10 +324,21 @@ export default function App() {
       valLpa,
       valVpa,
       valDpa,
-      valYieldAlvo
+      valYieldAlvo,
+      // CC03.3 — item médio 15: premissas do DCF (visíveis e editáveis na tela).
+      {
+        fluxoCaixaLivreBase: valDcfFcl,
+        taxaDesconto: valDcfTaxa,
+        crescimentoFluxoCaixa: valDcfCrescimento,
+        crescimentoPerpetuidade: valDcfPerpetuidade,
+        anosProjecao: valDcfAnos,
+        dividaLiquida: valDcfDivida,
+        quantidadeAcoes: valDcfAcoes,
+        cotacao: valPreco
+      }
     );
     setValResult(resultado);
-  }, [valPreco, valLpa, valVpa, valDpa, valYieldAlvo]);
+  }, [valPreco, valLpa, valVpa, valDpa, valYieldAlvo, valDcfFcl, valDcfTaxa, valDcfCrescimento, valDcfPerpetuidade, valDcfAnos, valDcfDivida, valDcfAcoes]);
 
   // Carregar ativo no valuation (restrito exclusivamente à classe AÇÃO)
   const carregarAtivoNoValuation = (ativo?: AtivoFundamentalista, _lista = biblioteca) => {
@@ -275,6 +349,7 @@ export default function App() {
       setValLpa('');
       setValVpa('');
       setValDpa('');
+      setDcfDfp(null);
       setValFonteDados({
         modo: 'MANUAL',
         origem: 'Dados informados pelo usuário'
@@ -306,6 +381,26 @@ export default function App() {
     setValLpa(String(ativo.lpa));
     setValVpa(String(ativo.vpa));
     setValDpa(String(ativo.dpa));
+    // Recomendações finais — DCF: lê a ficha persistida da ação para oferecer
+    // o FCL extraído da DFP importada (se houver). Leitura local, sem rede.
+    try {
+      const ficha = ServicePersistence.carregarEstado().fichasFinanceiras?.[ativo.ticker];
+      const da = ficha?.dadosAcao;
+      if (da && (da.fluxoCaixaOperacional !== null && da.fluxoCaixaOperacional !== undefined ||
+          da.capex !== null && da.capex !== undefined ||
+          da.fluxoCaixaLivre !== null && da.fluxoCaixaLivre !== undefined)) {
+        setDcfDfp({
+          fco: da.fluxoCaixaOperacional ?? null,
+          capex: da.capex ?? null,
+          fcl: da.fluxoCaixaLivre ?? null,
+          fonte: da.fonteFluxoCaixa ?? null
+        });
+      } else {
+        setDcfDfp(null);
+      }
+    } catch {
+      setDcfDfp(null);
+    }
     setValFonteDados({
       modo: 'BIBLIOTECA',
       origem: origemExibida,
@@ -577,25 +672,25 @@ export default function App() {
 
     const cotacao = parseStrictNumber(modalNovoAtivo.cotacao, false);
     if (cotacao === null) {
-      addToast('Cotação inválida. Informe um valor numérico (ex: 38.20 ou 38,20). Entradas como "25abc" são rejeitadas.', 'erro');
+      addToast('Cotação inválida. Use o formato brasileiro: 1.234,56 (ponto = milhar, vírgula = decimal). Valores ambíguos como "1.234" são rejeitados — digite "1.234,00" para mil e duzentos e trinta e quatro, ou "1,234" para um inteiro e 234 milésimos.', 'erro');
       return;
     }
 
     const lpa = parseStrictNumber(modalNovoAtivo.lpa, true);
     if (lpa === null) {
-      addToast('LPA inválido. Informe um valor numérico válido.', 'erro');
+      addToast('LPA inválido. Use o formato brasileiro: 1.234,56 (ponto = milhar, vírgula = decimal). Valores ambíguos como "1.234" são rejeitados.', 'erro');
       return;
     }
 
     const vpa = parseStrictNumber(modalNovoAtivo.vpa, true);
     if (vpa === null) {
-      addToast('VPA inválido. Informe um valor numérico válido.', 'erro');
+      addToast('VPA inválido. Use o formato brasileiro: 1.234,56 (ponto = milhar, vírgula = decimal). Valores ambíguos como "1.234" são rejeitados.', 'erro');
       return;
     }
 
     const dpa = parseStrictNumber(modalNovoAtivo.dpa, false);
     if (dpa === null) {
-      addToast('DPA (proventos) inválido. Deve ser maior ou igual a zero.', 'erro');
+      addToast('DPA (proventos) inválido. Deve ser maior ou igual a zero. Use o formato brasileiro: 1.234,56 (ponto = milhar, vírgula = decimal).', 'erro');
       return;
     }
 
@@ -771,16 +866,126 @@ export default function App() {
       abortControllerBasesRef.current.abort();
       abortControllerBasesRef.current = null;
     }
+    setAssocUI({ alvoPorPendencia: {}, confirmacao: null, desfazerId: null });
     setModalBasesPublicas({
       isOpen: true,
       carregando: false,
       progresso: null,
       arquivosCarregados: [],
-      vinculosManuais: [],
+      // Associações manuais persistidas (não começam vazias: o usuário pode
+      // gerenciá-las mesmo antes de processar uma nova prévia).
+      vinculosManuais: [...vinculosManuais],
       previa: null,
       relatorioHomologacao: null,
       abaDetalhe: 'reconciliados'
     });
+  };
+
+  // --- ASSOCIAÇÃO MANUAL DE PENDÊNCIAS ---
+  // Persiste a lista de associações manuais no estado unificado (mesma
+  // chave/versionamento do resto dos dados locais) e mantém o modal em
+  // sincronia. A gravação usa o estado completo atual para não perder
+  // biblioteca, carteira, fichas ou lotes na escrita.
+  const persistirVinculosManuais = (novaLista: VinculoIdentidadeAtivo[]): boolean => {
+    if (!ServicePersistence.permiteGravacao()) {
+      addToast(
+        `Gravação bloqueada: Armazenamento no estado "${ServicePersistence.getStatusIntegridade()}".`,
+        'erro'
+      );
+      return false;
+    }
+    const estadoAtual = ServicePersistence.carregarEstado();
+    const res = ServicePersistence.salvarEstado({
+      biblioteca: estadoAtual.biblioteca,
+      carteira: estadoAtual.carteira,
+      fichasFinanceiras: estadoAtual.fichasFinanceiras,
+      historicoFichas: estadoAtual.historicoFichas,
+      lotesImportacao: estadoAtual.lotesImportacao,
+      vinculosManuais: novaLista
+    });
+    if (!res.success) {
+      addToast(res.error || 'Falha ao gravar a associação manual.', 'erro');
+      return false;
+    }
+    setVinculosManuais(novaLista);
+    setModalBasesPublicas((prev) => ({ ...prev, vinculosManuais: novaLista }));
+    return true;
+  };
+
+  // Reprocessa a prévia atual com a lista de associações atualizada, para o
+  // registro vinculado sair da lista de pendentes. Sem arquivos carregados
+  // (prévia de homologação), reexecuta a homologação com os mesmos vínculos.
+  const reprocessarPreviaComVinculos = async (novaLista: VinculoIdentidadeAtivo[]) => {
+    if (modalBasesPublicas.arquivosCarregados.length > 0) {
+      await executarFluxoStreamingBasesPublicas(
+        modalBasesPublicas.arquivosCarregados,
+        'associacoes',
+        novaLista
+      );
+    } else if (modalBasesPublicas.relatorioHomologacao) {
+      await handleExecutarHomologacaoCC03(novaLista);
+      setModalBasesPublicas((prev) => ({ ...prev, abaDetalhe: 'associacoes' }));
+    }
+  };
+
+  // Passo 1: o usuário escolhe o ativo de destino e pede para vincular. A
+  // criação SEMPRE passa por uma confirmação explícita na tela (nunca aplica
+  // direto), mostrando o que será vinculado e os avisos de conflito, se houver.
+  const handleSolicitarVinculoManual = (pendencia: ItemPreviaImportacaoBasePublica) => {
+    const tickerDestino = assocUI.alvoPorPendencia[pendencia.id] || '';
+    const resultado = criarAssociacaoManual({
+      pendencia,
+      tickerDestino,
+      biblioteca,
+      vinculosExistentes: vinculosManuais
+    });
+    if (!resultado.ok && !resultado.precisaConfirmacao) {
+      addToast(resultado.erro || 'Não foi possível criar a associação.', 'erro');
+      return;
+    }
+    if (!resultado.vinculo) {
+      addToast('Não foi possível criar a associação.', 'erro');
+      return;
+    }
+    setAssocUI((prev) => ({
+      ...prev,
+      confirmacao: { pendencia, vinculo: resultado.vinculo!, avisos: resultado.avisos }
+    }));
+  };
+
+  // Passo 2: confirmação explícita — aplica o vínculo, grava e reprocessa.
+  const handleConfirmarVinculoManual = async () => {
+    const conf = assocUI.confirmacao;
+    if (!conf) return;
+    const novaLista = aplicarAssociacaoManual(vinculosManuais, conf.vinculo);
+    setAssocUI((prev) => ({
+      ...prev,
+      confirmacao: null,
+      alvoPorPendencia: { ...prev.alvoPorPendencia, [conf.pendencia.id]: '' }
+    }));
+    if (!persistirVinculosManuais(novaLista)) return;
+    addToast(
+      `Registro "${conf.pendencia.nomeOrigem}" vinculado a ${conf.vinculo.ticker} (associação manual).`,
+      'sucesso'
+    );
+    await reprocessarPreviaComVinculos(novaLista);
+  };
+
+  // Desfazer uma associação manual (com confirmação): o registro volta a
+  // ficar pendente na próxima prévia.
+  const handleDesfazerVinculoManual = async (idPendenciaOrigem: string) => {
+    const { vinculos: novaLista, removido } = desfazerAssociacaoManual(
+      vinculosManuais,
+      idPendenciaOrigem
+    );
+    setAssocUI((prev) => ({ ...prev, desfazerId: null }));
+    if (!removido) {
+      addToast('Associação não encontrada.', 'aviso');
+      return;
+    }
+    if (!persistirVinculosManuais(novaLista)) return;
+    addToast('Associação manual desfeita. O registro voltou para a lista de pendências.', 'aviso');
+    await reprocessarPreviaComVinculos(novaLista);
   };
 
   const handleCancelarProcessamentoBasesPublicas = () => {
@@ -803,7 +1008,8 @@ export default function App() {
 
   const executarFluxoStreamingBasesPublicas = async (
     entradas: EntradaArquivoImportacaoPublica[],
-    abaInicial: 'reconciliados' | 'homologacao' = 'reconciliados'
+    abaInicial: 'reconciliados' | 'homologacao' | 'associacoes' = 'reconciliados',
+    vinculosOverride?: VinculoIdentidadeAtivo[]
   ) => {
     if (abortControllerBasesRef.current) {
       abortControllerBasesRef.current.abort();
@@ -827,7 +1033,7 @@ export default function App() {
         arquivos: entradas,
         bibliotecaAtual: estadoAtual.biblioteca,
         fichasAtuais: estadoAtual.fichasFinanceiras,
-        vinculosManuais: modalBasesPublicas.vinculosManuais,
+        vinculosManuais: vinculosOverride ?? modalBasesPublicas.vinculosManuais,
         modoHomologacao: true,
         limiteMemoriaBytes: 256 * 1024 * 1024,
         signal: controller.signal,
@@ -905,14 +1111,18 @@ export default function App() {
     if (modalBasesPublicas.arquivosCarregados.length > 0) {
       await executarFluxoStreamingBasesPublicas(
         modalBasesPublicas.arquivosCarregados,
-        modalBasesPublicas.abaDetalhe === 'homologacao' ? 'homologacao' : 'reconciliados'
+        modalBasesPublicas.abaDetalhe === 'homologacao'
+          ? 'homologacao'
+          : modalBasesPublicas.abaDetalhe === 'associacoes'
+            ? 'associacoes'
+            : 'reconciliados'
       );
     } else {
       await handleExecutarHomologacaoCC03();
     }
   };
 
-  const handleExecutarHomologacaoCC03 = async () => {
+  const handleExecutarHomologacaoCC03 = async (vinculosOverride?: VinculoIdentidadeAtivo[]) => {
     if (abortControllerBasesRef.current) {
       abortControllerBasesRef.current.abort();
     }
@@ -933,6 +1143,7 @@ export default function App() {
           estadoAtual.biblioteca,
           estadoAtual.fichasFinanceiras,
           {
+            vinculosManuais: vinculosOverride ?? modalBasesPublicas.vinculosManuais,
             limiteMemoriaBytes: 256 * 1024 * 1024,
             signal: controller.signal,
             onProgress: (info) => {
@@ -1220,7 +1431,7 @@ export default function App() {
   // Baixar HTML autônomo offline CC01
   const handleBaixarHTMLCC01 = () => {
     const a = document.createElement('a');
-    a.href = '/plataforma_b3_CC01.html';
+    a.href = import.meta.env.BASE_URL + 'plataforma_b3_CC01.html';
     a.download = 'plataforma_b3_CC01.html';
     document.body.appendChild(a);
     a.click();
@@ -1231,7 +1442,7 @@ export default function App() {
   // Baixar como arquivo .TXT (para envio sem bloqueio de antivírus ou anexo de e-mail)
   const handleBaixarTXTCC01 = () => {
     const a = document.createElement('a');
-    a.href = '/plataforma_b3_CC01.txt';
+    a.href = import.meta.env.BASE_URL + 'plataforma_b3_CC01.txt';
     a.download = 'plataforma_b3_CC01.txt';
     document.body.appendChild(a);
     a.click();
@@ -1253,7 +1464,7 @@ export default function App() {
   // Copiar código integral para o clipboard com suporte a iframes
   const handleCopiarCodigoCC01 = async () => {
     try {
-      const response = await fetch('/plataforma_b3_CC01.html');
+      const response = await fetch(import.meta.env.BASE_URL + 'plataforma_b3_CC01.html');
       const texto = await response.text();
 
       // Tentativa 1: API moderna do Clipboard
@@ -1305,7 +1516,7 @@ export default function App() {
   const handleAbrirVisualizadorCodigo = async () => {
     setModalVerCodigo({ isOpen: true, codigo: '', carregando: true });
     try {
-      const response = await fetch('/plataforma_b3_CC01.html');
+      const response = await fetch(import.meta.env.BASE_URL + 'plataforma_b3_CC01.html');
       const texto = await response.text();
       setModalVerCodigo({ isOpen: true, codigo: texto, carregando: false });
     } catch {
@@ -1350,11 +1561,21 @@ export default function App() {
       return;
     }
 
+    // Recomendações finais — retorno real (Fisher) com a inflação informada.
+    // Não altera o cálculo nominal: é só a leitura descontada da inflação.
+    const retornoReal = ServiceCalculation.calcularRetornoRealAnual(
+      simTaxa,
+      simInflacao,
+      res.patrimonioFinal,
+      simAnos
+    );
     setSimResumo({
       patrimonioFinal: res.patrimonioFinal,
       totalAportado: res.totalAportado,
       rendimentos: res.rendimentos,
-      taxaMensalEfetiva: res.taxaMensalEfetiva
+      taxaMensalEfetiva: res.taxaMensalEfetiva,
+      taxaRealAnual: retornoReal.taxaRealAnual,
+      patrimonioFinalReal: retornoReal.patrimonioFinalReal
     });
 
     if (chartInstanceRef.current) {
@@ -1421,12 +1642,12 @@ export default function App() {
       }
     });
 
-    return () => {
+  return () => {
       if (chartInstanceRef.current) {
         chartInstanceRef.current.destroy();
       }
     };
-  }, [abaAtiva, simInicial, simAporte, simTaxa, simAnos, simAporteNoInicio]);
+  }, [abaAtiva, simInicial, simAporte, simTaxa, simAnos, simAporteNoInicio, simInflacao]);
 
   // Cálculos Consolidados da Carteira (CC01.1.1-F: Cotação ausente vs Preço Médio)
   const metricasCarteira: CarteiraMetricas = React.useMemo(() => {
@@ -1495,6 +1716,389 @@ export default function App() {
     });
   }, [biblioteca, buscaBiblioteca, filtroClasseBiblioteca]);
 
+  // Veredito do valuation — síntese apenas dos dados já calculados (CC03.4).
+  // Não é recomendação de compra: resume em uma linha o que os modelos
+  // aplicáveis dizem sobre preço vs. valor estimado. A classificação vem
+  // direto dos cálculos existentes ('positiva' = cotação abaixo da estimativa).
+  const vereditoModelos = [
+    {
+      nome: 'Graham',
+      valor: valResult.graham,
+      classificacao: valResult.classificacaoMargemGraham,
+      descricao: valResult.descricaoMargemGraham
+    },
+    {
+      nome: 'Bazin',
+      valor: valResult.bazin,
+      classificacao: valResult.classificacaoMargemBazin,
+      descricao: valResult.descricaoMargemBazin
+    },
+    {
+      nome: 'DCF',
+      valor: valResult.dcf?.valorPorAcao ?? null,
+      classificacao: valResult.dcf?.classificacaoMargem ?? 'inaplicavel',
+      descricao: valResult.dcf?.descricaoMargem ?? ''
+    }
+  ];
+  const vereditoAplicaveis = vereditoModelos.filter(
+    (m) => m.valor !== null && m.classificacao !== 'inaplicavel'
+  );
+  const vereditoAbaixo = vereditoAplicaveis.filter(
+    (m) => m.classificacao === 'positiva'
+  ).length;
+  const vereditoAcima = vereditoAplicaveis.filter(
+    (m) => m.classificacao === 'negativa'
+  ).length;
+  const vereditoVazio = valResult.diagnostico.cenario === 'DADOS_INCOMPLETOS';
+
+  // Calculadoras de FII/FIAGRO (recomendações finais) — veredito primeiro,
+  // detalhe depois. Reutilizam gerarFichaPadraoAtivo + calcularIndicadoresFicha
+  // (os mesmos serviços do valuation); nenhuma fórmula nova. O P/VP nunca é
+  // fabricado: sem VP, o serviço devolve DADO_INSUFICIENTE e a tela mostra
+  // "Sem dados suficientes".
+  const fiisBiblioteca = biblioteca.filter((a) => a.classe === 'FII');
+  const fiagrosBiblioteca = biblioteca.filter((a) => a.classe === 'FIAGRO');
+  const fiiAtivoSelecionado =
+    fiisBiblioteca.find((a) => a.ticker === fiiSelecionado) ?? fiisBiblioteca[0];
+  const fiagroAtivoSelecionado =
+    fiagrosBiblioteca.find((a) => a.ticker === fiagroSelecionado) ?? fiagrosBiblioteca[0];
+  const fiiIndicadores: IndicadorFinanceiro[] = fiiAtivoSelecionado
+    ? (() => {
+        const ficha = ServiceCalculation.gerarFichaPadraoAtivo(fiiAtivoSelecionado);
+        if (fiiModalidade === 'papel') {
+          ficha.dadosFII = {
+            modalidade: 'papel',
+            papel: {
+              valorPatrimonialCota: fiiAtivoSelecionado.vpa,
+              cotacao: fiiAtivoSelecionado.cotacao,
+              distribuicaoPorCota: fiiAtivoSelecionado.dpa
+            }
+          };
+        }
+        return ServiceCalculation.calcularIndicadoresFicha(ficha);
+      })()
+    : [];
+  const fiagroIndicadores: IndicadorFinanceiro[] = fiagroAtivoSelecionado
+    ? ServiceCalculation.calcularIndicadoresFicha(
+        ServiceCalculation.gerarFichaPadraoAtivo(fiagroAtivoSelecionado)
+      )
+    : [];
+  // está abaixo do valor patrimonial por cota; acima, acima dele.
+  const vereditoFundo = (indicadores: IndicadorFinanceiro[]) => {
+    const pvp = indicadores.find((i) => i.nome === 'P/VP');
+    const dy = indicadores.find((i) => i.nome === 'Dividend Yield');
+    if (!pvp || pvp.situacao !== 'CALCULADO' || typeof pvp.resultado !== 'number') {
+      return {
+        titulo: 'Sem dados suficientes',
+        detalhe:
+          'Não há valor patrimonial por cota para calcular o P/VP deste fundo. Cadastre o VP na biblioteca ou importe o Informe Mensal CVM.',
+        classeSelo: 'selo-sinal-atencao',
+        selo: 'Sem dados suficientes',
+        dy: dy && dy.situacao === 'CALCULADO' ? dy.resultadoFormatado : null
+      };
+    }
+    if (pvp.resultado < 1) {
+      return {
+        titulo: `P/VP ${pvp.resultadoFormatado} — cotação abaixo do valor patrimonial`,
+        detalhe:
+          'A cota negocia abaixo do valor patrimonial por cota informado. Isto não é uma recomendação de compra: o desconto pode refletir risco, vacância ou qualidade dos ativos.',
+        classeSelo: 'selo-sinal-ok',
+        selo: 'Abaixo do VP',
+        dy: dy && dy.situacao === 'CALCULADO' ? dy.resultadoFormatado : null
+      };
+    }
+    if (pvp.resultado === 1) {
+      return {
+        titulo: `P/VP ${pvp.resultadoFormatado} — cotação no valor patrimonial`,
+        detalhe: 'A cota negocia exatamente pelo valor patrimonial por cota informado.',
+        classeSelo: 'selo-sinal-neutro',
+        selo: 'No VP',
+        dy: dy && dy.situacao === 'CALCULADO' ? dy.resultadoFormatado : null
+      };
+    }
+    return {
+      titulo: `P/VP ${pvp.resultadoFormatado} — cotação acima do valor patrimonial`,
+      detalhe:
+        'A cota negocia acima do valor patrimonial por cota informado (ágio). Isto não é uma recomendação de venda: o ágio pode refletir qualidade da gestão, dos ativos ou dos contratos.',
+      classeSelo: 'selo-sinal-atencao',
+      selo: 'Acima do VP',
+      dy: dy && dy.situacao === 'CALCULADO' ? dy.resultadoFormatado : null
+    };
+  };
+  // Detalhe por indicador, com cor sempre acompanhada de texto e número.
+  const renderListaIndicadores = (indicadores: IndicadorFinanceiro[]) => (
+    <div className="space-y-2">
+      {indicadores.map((ind) => {
+        const selo =
+          ind.situacao === 'CALCULADO'
+            ? { classe: 'selo-sinal-info', texto: 'Calculado' }
+            : ind.situacao === 'DADO_INSUFICIENTE'
+            ? { classe: 'selo-sinal-atencao', texto: 'Sem dados suficientes' }
+            : ind.situacao === 'NAO_APLICAVEL'
+            ? { classe: 'selo-sinal-neutro', texto: 'Não aplicável' }
+            : { classe: 'selo-sinal-ruim', texto: 'Dado inválido' };
+        const valorExibido =
+          ind.situacao === 'CALCULADO'
+            ? ind.resultadoFormatado
+            : ind.situacao === 'DADO_INSUFICIENTE'
+            ? 'Sem dados suficientes'
+            : ind.situacao === 'NAO_APLICAVEL'
+            ? 'Não aplicável'
+            : 'Dado inválido';
+        return (
+          <div
+            key={ind.nome}
+            className="bg-[#0b0e17] rounded-xl border border-slate-800 px-3 py-2.5"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-bold text-white">{ind.nome}</span>
+              <span className={`selo-sinal ${selo.classe}`}>{selo.texto}</span>
+            </div>
+            <div className="text-sm font-bold text-white mt-1">{valorExibido}</div>
+            <p className="text-[11px] text-slate-400 mt-1">
+              {ind.formula} — {ind.dadosUtilizados}
+            </p>
+            {ind.mensagem && (
+              <p className="text-[11px] text-slate-500 mt-0.5">{ind.mensagem}</p>
+            )}
+            <p className="text-[10px] text-slate-500 mt-0.5">
+              Data de referência: {ind.dataReferencia}
+            </p>
+          </div>
+        );
+      })}
+    </div>
+  );
+  const fiiVeredito = fiiAtivoSelecionado ? vereditoFundo(fiiIndicadores) : null;
+  const fiagroVeredito = fiagroAtivoSelecionado ? vereditoFundo(fiagroIndicadores) : null;
+
+  // --- TELA DE ASSOCIAÇÃO MANUAL DE PENDÊNCIAS ---
+  // Conteúdo da sub-aba "Associações manuais" do modal de bases públicas.
+  // Usado tanto com prévia (lista as pendências desta importação) quanto sem
+  // ela (gerencia as associações já salvas). Resultado primeiro, detalhe
+  // depois; cores semânticas sempre acompanhadas de texto e número.
+  const renderAbaAssociacoes = () => {
+    const pendentes = modalBasesPublicas.previa?.itensPendentesCorrespondencia ?? [];
+    const resumo = calcularResumoAssociacoes(pendentes, vinculosManuais);
+    const ativosOrdenados = [...biblioteca].sort((a, b) => a.ticker.localeCompare(b.ticker));
+    const conf = assocUI.confirmacao;
+
+    return (
+      <div className="space-y-3 text-xs">
+        <div className="bg-[#0b0e17] p-3.5 rounded-xl border border-slate-800">
+          <h4 className="font-bold text-white mb-1">Associações manuais</h4>
+          <p className="text-slate-400 leading-relaxed">
+            Quando um registro não tem correspondência automática por ISIN ou CNPJ, você vincula
+            ele a um ativo da sua biblioteca. A associação é uma escolha sua, fica registrada
+            com data e pode ser desfeita a qualquer momento. Nada é vinculado por semelhança
+            de nome.
+          </p>
+        </div>
+
+        <div className="grid grid-cols-3 gap-3 text-xs">
+          <div className="bg-[#0b0e17] p-3 rounded-xl border border-slate-700">
+            <span className="text-slate-400 block text-[11px]">Pendentes nesta prévia</span>
+            <strong className="text-blue-400 text-base">{resumo.pendentes}</strong>
+          </div>
+          <div className="bg-emerald-950/30 p-3 rounded-xl border border-emerald-700/50">
+            <span className="text-emerald-300 block text-[11px]">Associações manuais ativas</span>
+            <strong className="text-emerald-400 text-base">{resumo.associacoesAtivas}</strong>
+          </div>
+          <div className="bg-emerald-950/30 p-3 rounded-xl border border-emerald-700/50">
+            <span className="text-emerald-300 block text-[11px]">Resolvidas por associação manual</span>
+            <strong className="text-emerald-400 text-base">{resumo.resolvidas}</strong>
+          </div>
+        </div>
+
+        {conf && (
+          <div
+            className={`p-3.5 rounded-xl border text-xs ${
+              conf.avisos.length > 0
+                ? 'border-sinal-ruim-borda bg-sinal-ruim-fundo text-sinal-ruim-texto'
+                : 'border-sinal-atencao-borda bg-sinal-atencao-fundo text-sinal-atencao-texto'
+            }`}
+            role="alert"
+          >
+            <strong className="block mb-1">Confirmar vínculo</strong>
+            <p className="leading-relaxed">
+              Vincular <strong>{conf.pendencia.nomeOrigem}</strong> (
+              {conf.pendencia.identificadorOrigem}) a{' '}
+              <strong>{conf.vinculo.ticker}</strong> —{' '}
+              {biblioteca.find((a) => a.ticker === conf.vinculo.ticker)?.nome || conf.vinculo.classe}.
+              Origem: associação manual, {formatarDataVinculo(conf.vinculo.criadoEm)}.
+            </p>
+            {conf.avisos.length > 0 && (
+              <ul className="list-disc list-inside space-y-1 mt-2">
+                {conf.avisos.map((aviso, i) => (
+                  <li key={i}>⚠️ {aviso}</li>
+                ))}
+              </ul>
+            )}
+            <div className="flex gap-2 mt-3">
+              <button
+                type="button"
+                onClick={handleConfirmarVinculoManual}
+                className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold cursor-pointer"
+              >
+                {conf.avisos.length > 0 ? 'Confirmar mesmo assim' : 'Confirmar vínculo'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setAssocUI((prev) => ({ ...prev, confirmacao: null }))}
+                className="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold cursor-pointer"
+              >
+                Cancelar
+              </button>
+            </div>
+          </div>
+        )}
+
+        <div className="bg-[#0b0e17] p-3.5 rounded-xl border border-slate-800 space-y-2">
+          <h4 className="font-bold text-amber-400">Resolver pendências ({pendentes.length})</h4>
+          {!modalBasesPublicas.previa && (
+            <p className="text-slate-400">
+              Processe os arquivos para ver as pendências desta importação. As associações
+              já salvas abaixo continuam valendo.
+            </p>
+          )}
+          {modalBasesPublicas.previa && pendentes.length === 0 && (
+            <p className="text-emerald-300">Nenhum registro pendente nesta prévia.</p>
+          )}
+          {pendentes.map((p) => {
+            const alvo = assocUI.alvoPorPendencia[p.id] || '';
+            return (
+              <div key={p.id} className="bg-slate-900/60 p-3 rounded-xl border border-slate-800 space-y-2">
+                <div>
+                  <strong className="text-amber-300">{p.nomeOrigem}</strong>
+                  <span className="ml-2 px-2 py-0.5 rounded text-[10px] font-bold bg-slate-800 text-slate-300 border border-slate-600">
+                    {p.classe || 'Sem classe'}
+                  </span>
+                </div>
+                <div className="text-[11px] text-slate-400">
+                  Identificador: {p.identificadorOrigem} | CNPJ: {p.cnpj || 'Não informado'} |
+                  ISIN: {p.isin || 'Não informado'}
+                </div>
+                <div className="text-[11px] text-slate-400">
+                  Fonte: {p.fontesCombinadas.join(', ')} | Data:{' '}
+                  {p.dataReferenciaCotacao || p.dataReferenciaContabil || 'Não informado'}
+                </div>
+                <div className="text-[11px] text-slate-500">{p.ressalvas.join(' ')}</div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <select
+                    value={alvo}
+                    onChange={(e) =>
+                      setAssocUI((prev) => ({
+                        ...prev,
+                        alvoPorPendencia: { ...prev.alvoPorPendencia, [p.id]: e.target.value }
+                      }))
+                    }
+                    className="input-custom rounded-xl px-3 py-2 text-xs min-w-[220px]"
+                    aria-label={`Ativo de destino para ${p.nomeOrigem}`}
+                  >
+                    <option value="">Escolha o ativo de destino…</option>
+                    {ativosOrdenados.map((a) => (
+                      <option key={a.ticker} value={a.ticker}>
+                        {a.ticker} — {a.nome} ({a.classe})
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    disabled={!alvo}
+                    onClick={() => handleSolicitarVinculoManual(p)}
+                    className="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-40 text-white text-xs font-bold cursor-pointer"
+                  >
+                    Vincular
+                  </button>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+
+        <div className="bg-[#0b0e17] p-3.5 rounded-xl border border-slate-800 space-y-2">
+          <h4 className="font-bold text-emerald-400">
+            Associações manuais ativas ({vinculosManuais.length})
+          </h4>
+          {vinculosManuais.length === 0 ? (
+            <p className="text-slate-400">Nenhuma associação manual ainda.</p>
+          ) : (
+            vinculosManuais.map((v) => {
+              const ativo = biblioteca.find((a) => a.ticker === v.ticker);
+              const confirmandoDesfazer = assocUI.desfazerId === v.idPendenciaOrigem;
+              return (
+                <div
+                  key={`${v.ticker}-${v.idPendenciaOrigem || v.identificadorOrigemVinculado || v.criadoEm}`}
+                  className="bg-slate-900/60 p-3 rounded-xl border border-slate-800 space-y-1.5"
+                >
+                  <div className="flex flex-wrap justify-between items-center gap-2">
+                    <div>
+                      <strong className="text-white">{v.ticker}</strong>
+                      <span className="ml-2 text-slate-400">
+                        {ativo?.nome || ''} ({v.classe})
+                      </span>
+                      <span className="ml-2 px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-950 text-emerald-300 border border-emerald-600">
+                        Associação manual
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setAssocUI((prev) => ({
+                          ...prev,
+                          desfazerId: v.idPendenciaOrigem || null
+                        }))
+                      }
+                      className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-[11px] font-bold cursor-pointer"
+                    >
+                      Desfazer
+                    </button>
+                  </div>
+                  <div className="text-[11px] text-slate-400">
+                    Registro: {v.identificadorOrigemVinculado || 'Não informado'}
+                    {v.isin ? ` | ISIN: ${v.isin}` : ''}
+                    {v.cnpj ? ` | CNPJ: ${v.cnpj}` : ''}
+                    {v.nomeClasseFiagroEsperado ? ` | Classe: ${v.nomeClasseFiagroEsperado}` : ''}
+                  </div>
+                  <div className="text-[11px] text-slate-500">
+                    Criada em {formatarDataVinculo(v.criadoEm)} · Origem: associação manual
+                  </div>
+                  {confirmandoDesfazer && (
+                    <div className="p-2.5 rounded-lg border border-amber-600/60 bg-amber-950/30 text-amber-200 text-[11px]">
+                      <strong className="block mb-1">Desfazer esta associação?</strong>
+                      O registro voltará para a lista de pendências na próxima prévia.
+                      <div className="flex gap-2 mt-2">
+                        <button
+                          type="button"
+                          onClick={() => handleDesfazerVinculoManual(v.idPendenciaOrigem || '')}
+                          className="px-3 py-1.5 rounded-lg bg-rose-700 hover:bg-rose-600 text-white text-[11px] font-bold cursor-pointer"
+                        >
+                          Desfazer associação
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setAssocUI((prev) => ({ ...prev, desfazerId: null }))}
+                          className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-[11px] font-bold cursor-pointer"
+                        >
+                          Manter
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              );
+            })
+          )}
+        </div>
+
+        <p className="text-[11px] text-slate-500">
+          Depois de vincular ou desfazer, a prévia é processada novamente sozinha para o
+          registro sair da (ou voltar para a) lista de pendências.
+        </p>
+      </div>
+    );
+  };
+
   return (
     <div className="min-h-screen flex flex-col font-sans antialiased bg-[#0b0e17] text-[#f8fafc]">
       {/* TOAST NOTIFICATIONS */}
@@ -1536,7 +2140,7 @@ export default function App() {
                   Plataforma Fundamentalista B3
                 </h1>
                 <span className="text-[10px] uppercase font-bold tracking-wider px-2 py-0.5 rounded-full bg-blue-950 border border-blue-500 text-blue-400">
-                  1.0.0-CC03.1.1 — CORREÇÃO E HOMOLOGAÇÃO DO IMPORTADOR DE BASES PÚBLICAS B3 + CVM
+                  Versão 1.0.0
                 </span>
               </div>
               <p className="text-xs text-slate-400">
@@ -1569,6 +2173,14 @@ export default function App() {
             >
               <span>📋</span>
               <span>Copiar Código</span>
+            </button>
+            <button
+              onClick={handleAbrirVisualizadorCodigo}
+              title="Ver o código-fonte completo do arquivo autônomo offline"
+              className="bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs px-3 py-2 rounded-lg border border-slate-700 transition font-medium flex items-center gap-1.5 cursor-pointer"
+            >
+              <span>🔍</span>
+              <span>Ver Código Fonte</span>
             </button>
             <button
               onClick={handleExportarBackup}
@@ -1664,51 +2276,36 @@ export default function App() {
       {/* CONTEÚDO PRINCIPAL */}
       <main className="max-w-7xl mx-auto px-4 py-6 flex-grow w-full">
 
-        {/* BANNER DE EXPORTAÇÃO E CÓPIA DO CÓDIGO CC01 */}
-        <div className="card-bg p-4 rounded-2xl mb-6 border border-blue-500/30 bg-blue-950/20 flex flex-col md:flex-row items-center justify-between gap-4">
-          <div className="flex items-center gap-3">
-            <div className="p-2.5 rounded-xl bg-blue-600/20 border border-blue-500 text-blue-400 text-lg">
-              📦
-            </div>
-            <div>
-              <h2 className="text-xs font-bold text-white uppercase tracking-wider">
-                Código Completo do Checkpoint CC01 (74 KB Íntegro)
-              </h2>
-              <p className="text-[11px] text-slate-400">
-                Baixe o arquivo autônomo offline ou copie todo o código-fonte diretamente para sua área de transferência:
-              </p>
-            </div>
-          </div>
-          <div className="flex items-center flex-wrap gap-2 w-full md:w-auto justify-end">
-            <button
-              onClick={handleCopiarCodigoCC01}
-              className="bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold px-3.5 py-2 rounded-xl transition cursor-pointer shadow-md shadow-blue-900/40 flex items-center gap-1.5"
-            >
-              <span>📋</span>
-              <span>Copiar Código Completo</span>
-            </button>
-            <button
-              onClick={handleAbrirVisualizadorCodigo}
-              className="bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium px-3 py-2 rounded-xl border border-slate-700 transition cursor-pointer flex items-center gap-1.5"
-            >
-              <span>🔍</span>
-              <span>Ver Código Fonte</span>
-            </button>
-            <button
-              onClick={handleBaixarHTMLCC01}
-              className="bg-emerald-800/60 hover:bg-emerald-700 text-emerald-300 text-xs font-medium px-3 py-2 rounded-xl border border-emerald-600/50 transition cursor-pointer flex items-center gap-1.5"
-            >
-              <span>💾</span>
-              <span>Baixar .HTML</span>
-            </button>
-            <button
-              onClick={handleBaixarTXTCC01}
-              className="bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-medium px-3 py-2 rounded-xl border border-slate-700 transition cursor-pointer flex items-center gap-1.5"
-            >
-              <span>📄</span>
-              <span>Baixar .TXT</span>
-            </button>
-          </div>
+        {/* LEGENDA DE CORES — o mesmo significado em todo o sistema (CC03.4).
+            A cor nunca é a única forma de entender: todo estado colorido vem
+            com texto e número. */}
+        <div
+          className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[11px] text-slate-400 mb-6 px-1"
+          aria-label="Como ler as cores"
+        >
+          <span className="font-bold text-slate-300 uppercase tracking-wider">
+            Como ler as cores:
+          </span>
+          <span className="flex items-center gap-1.5">
+            <span className="inline-block w-2.5 h-2.5 rounded-full bg-sinal-ok" aria-hidden="true" />
+            Verde: favorável / aprovado
+          </span>
+          <span className="flex items-center gap-1.5">
+            <span className="inline-block w-2.5 h-2.5 rounded-full bg-sinal-atencao" aria-hidden="true" />
+            Âmbar: atenção / ressalva / dado incompleto
+          </span>
+          <span className="flex items-center gap-1.5">
+            <span className="inline-block w-2.5 h-2.5 rounded-full bg-sinal-ruim" aria-hidden="true" />
+            Vermelho: desfavorável / rejeitado / bloqueado
+          </span>
+          <span className="flex items-center gap-1.5">
+            <span className="inline-block w-2.5 h-2.5 rounded-full bg-sinal-info" aria-hidden="true" />
+            Azul: informação
+          </span>
+          <span className="flex items-center gap-1.5">
+            <span className="inline-block w-2.5 h-2.5 rounded-full bg-sinal-neutro" aria-hidden="true" />
+            Cinza: neutro / sem dados
+          </span>
         </div>
 
         {/* ============================================================== */}
@@ -1762,6 +2359,85 @@ export default function App() {
                   </button>
                 </div>
               </div>
+            </div>
+
+            {/* VEREDITO — preço vs. valor estimado, num relance (CC03.4).
+                Síntese dos modelos já calculados; não é recomendação de compra.
+                Em telas estreitas aparece antes do formulário. */}
+            <div className="card-bg p-4 rounded-2xl border border-slate-800" aria-live="polite">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div>
+                  <h2 className="text-sm font-bold text-white uppercase tracking-wider">
+                    Veredito — preço vs. valor estimado
+                  </h2>
+                  <p className="text-[11px] text-slate-400 mt-0.5">
+                    {vereditoVazio
+                      ? 'Escolha uma ação da biblioteca ou preencha os parâmetros abaixo para ver o veredito.'
+                      : vereditoAplicaveis.length === 0
+                      ? 'Nenhum modelo pôde calcular um valor com os dados informados — confira os motivos em cada cartão abaixo.'
+                      : vereditoAbaixo === vereditoAplicaveis.length
+                      ? `Cotação abaixo do valor estimado em ${vereditoAplicaveis.length} de ${vereditoAplicaveis.length} modelo(s) aplicável(is).`
+                      : vereditoAcima === vereditoAplicaveis.length
+                      ? `Cotação acima do valor estimado em ${vereditoAplicaveis.length} de ${vereditoAplicaveis.length} modelo(s) aplicável(is).`
+                      : `Os modelos divergem: ${vereditoAbaixo} de ${vereditoAplicaveis.length} indica(m) cotação abaixo do valor estimado e ${vereditoAcima} acima. Confira cada premissa abaixo.`}
+                  </p>
+                </div>
+                <p className="text-[11px] text-slate-500 sm:text-right shrink-0">
+                  Isto não é uma recomendação de compra.
+                  <br />
+                  Os modelos estimam valores — não avaliam qualidade, endividamento ou governança.
+                </p>
+              </div>
+              {vereditoVazio ? (
+                <ol className="mt-3 grid grid-cols-1 sm:grid-cols-3 gap-2 text-[11px] text-slate-300">
+                  <li className="bg-[#0b0e17] rounded-xl border border-slate-800 px-3 py-2">
+                    <strong className="text-white">1.</strong> Escolha uma ação da biblioteca acima
+                  </li>
+                  <li className="bg-[#0b0e17] rounded-xl border border-slate-800 px-3 py-2">
+                    <strong className="text-white">2.</strong> Confira preço, LPA, VPA e proventos
+                  </li>
+                  <li className="bg-[#0b0e17] rounded-xl border border-slate-800 px-3 py-2">
+                    <strong className="text-white">3.</strong> Veja o veredito e o detalhe por modelo
+                  </li>
+                </ol>
+              ) : (
+                <div className="mt-3 grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  {vereditoModelos.map((m) => (
+                    <div
+                      key={m.nome}
+                      className="bg-[#0b0e17] rounded-xl border border-slate-800 px-3 py-2.5 flex items-center justify-between gap-2"
+                    >
+                      <div>
+                        <span className="text-[10px] text-slate-400 uppercase font-semibold block">
+                          {m.nome}
+                        </span>
+                        <span className="text-sm font-bold text-white">
+                          {m.valor !== null ? `R$ ${m.valor.toFixed(2)}` : 'Sem valor'}
+                        </span>
+                      </div>
+                      <span
+                        className={`selo-sinal ${
+                          m.classificacao === 'positiva'
+                            ? 'selo-sinal-ok'
+                            : m.classificacao === 'negativa'
+                            ? 'selo-sinal-ruim'
+                            : m.classificacao === 'zero'
+                            ? 'selo-sinal-neutro'
+                            : 'selo-sinal-atencao'
+                        }`}
+                      >
+                        {m.classificacao === 'positiva'
+                          ? 'Abaixo do valor justo'
+                          : m.classificacao === 'negativa'
+                          ? 'Acima do valor justo'
+                          : m.classificacao === 'zero'
+                          ? 'No valor justo'
+                          : 'Sem dados suficientes'}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
 
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
@@ -1868,6 +2544,174 @@ export default function App() {
                   </div>
                 </div>
 
+                {/* Premissas do DCF — Fluxo de Caixa Descontado (CC03.3, item médio 15) */}
+                <div className="border border-slate-800 rounded-xl p-3 space-y-3 bg-[#0b0e17]/60">
+                  <div>
+                    <h3 className="text-xs font-bold text-white uppercase tracking-wider">
+                      Fluxo de Caixa Descontado (DCF) — Premissas Editáveis
+                    </h3>
+                    <p className="text-[11px] text-slate-400 leading-relaxed mt-1">
+                      O fluxo de caixa livre base é informado por você, a partir da DFC da empresa
+                      (fluxo de caixa operacional − investimentos). Se a DFP da empresa foi
+                      importada (aba Biblioteca → Importar Bases B3 / CVM), a plataforma extrai
+                      FCO (conta 6.01) e CAPEX (subconta de 6.02) e oferece o preenchimento
+                      abaixo — você pode corrigir o valor no campo depois. Quando o casamento
+                      de contas não é seguro, nada é estimado: a entrada manual continua valendo.
+                      Todos os valores abaixo são premissas visíveis: ajuste cada um deles e o
+                      valor justo é recalculado na hora.
+                    </p>
+                  </div>
+                  {/* Extração DFP → DCF (recomendações finais): mostra de onde cada
+                      número veio (conta DFP de origem) e permite sobrescrever. */}
+                  {dcfDfp && dcfDfp.fcl !== null ? (
+                    <div className="rounded-xl border border-emerald-500/50 bg-emerald-950/30 p-3 space-y-2">
+                      <p className="text-xs font-bold text-emerald-300">
+                        Fluxo de caixa extraído da DFP importada
+                      </p>
+                      <div className="grid grid-cols-3 gap-2 text-[11px] text-slate-300">
+                        <div>
+                          <span className="block text-slate-500">FCO (6.01)</span>
+                          <strong className="text-white">
+                            R$ {dcfDfp.fco !== null ? dcfDfp.fco.toLocaleString('pt-BR') : '—'}
+                          </strong>
+                        </div>
+                        <div>
+                          <span className="block text-slate-500">CAPEX (6.02)</span>
+                          <strong className="text-white">
+                            R$ {dcfDfp.capex !== null ? dcfDfp.capex.toLocaleString('pt-BR') : '—'}
+                          </strong>
+                        </div>
+                        <div>
+                          <span className="block text-slate-500">FCL = FCO + CAPEX</span>
+                          <strong className="text-emerald-300">
+                            R$ {dcfDfp.fcl.toLocaleString('pt-BR')}
+                          </strong>
+                        </div>
+                      </div>
+                      {dcfDfp.fonte && (
+                        <p className="text-[10px] text-slate-400 break-words">
+                          Origem: {dcfDfp.fonte}
+                        </p>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setValDcfFcl(String(dcfDfp.fcl));
+                          addToast('FCL preenchido com o valor extraído da DFP. Confira e ajuste se precisar.', 'sucesso');
+                        }}
+                        className="bg-emerald-700 hover:bg-emerald-600 text-white text-xs font-bold px-3 py-2 rounded-xl transition cursor-pointer"
+                      >
+                        Preencher FCL com a DFP
+                      </button>
+                    </div>
+                  ) : dcfDfp && (dcfDfp.fco !== null || dcfDfp.capex !== null) ? (
+                    <div className="rounded-xl border border-amber-500/50 bg-amber-950/30 p-3 space-y-1">
+                      <p className="text-xs font-bold text-amber-300">
+                        DFP importada trouxe só parte do fluxo de caixa
+                      </p>
+                      <p className="text-[11px] text-slate-300 leading-relaxed">
+                        FCO (6.01):{' '}
+                        {dcfDfp.fco !== null ? `R$ ${dcfDfp.fco.toLocaleString('pt-BR')}` : 'não extraído'}
+                        {' '}· CAPEX (6.02):{' '}
+                        {dcfDfp.capex !== null ? `R$ ${dcfDfp.capex.toLocaleString('pt-BR')}` : 'não extraído (casamento ambíguo ou conta ausente)'}.
+                        Sem os dois, o FCL não é derivado — informe o fluxo de caixa livre
+                        manualmente no campo abaixo.
+                      </p>
+                      {dcfDfp.fonte && (
+                        <p className="text-[10px] text-slate-400 break-words">
+                          Origem: {dcfDfp.fonte}
+                        </p>
+                      )}
+                    </div>
+                  ) : null}
+                  <div className="grid grid-cols-2 gap-4">
+                    <div>
+                      <label className="block text-xs text-slate-400 mb-1 font-medium">
+                        Fluxo de Caixa Livre base (R$ — total da empresa)
+                      </label>
+                      <input
+                        type="text"
+                        value={valDcfFcl}
+                        onChange={(e) => setValDcfFcl(e.target.value)}
+                        placeholder="Ex: 1500000000"
+                        className="w-full input-custom rounded-xl px-3 py-2 text-sm"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs text-slate-400 mb-1 font-medium">
+                        Taxa de Desconto (% a.a.)
+                      </label>
+                      <input
+                        type="text"
+                        value={valDcfTaxa}
+                        onChange={(e) => setValDcfTaxa(e.target.value)}
+                        placeholder="Ex: 10"
+                        className="w-full input-custom rounded-xl px-3 py-2 text-sm"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs text-slate-400 mb-1 font-medium">
+                        Crescimento do FCL (% a.a.)
+                      </label>
+                      <input
+                        type="text"
+                        value={valDcfCrescimento}
+                        onChange={(e) => setValDcfCrescimento(e.target.value)}
+                        placeholder="Ex: 5"
+                        className="w-full input-custom rounded-xl px-3 py-2 text-sm"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs text-slate-400 mb-1 font-medium">
+                        Crescimento na Perpetuidade (% a.a.)
+                      </label>
+                      <input
+                        type="text"
+                        value={valDcfPerpetuidade}
+                        onChange={(e) => setValDcfPerpetuidade(e.target.value)}
+                        placeholder="Ex: 3"
+                        className="w-full input-custom rounded-xl px-3 py-2 text-sm"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs text-slate-400 mb-1 font-medium">
+                        Anos de Projeção (1 a 30)
+                      </label>
+                      <input
+                        type="text"
+                        value={valDcfAnos}
+                        onChange={(e) => setValDcfAnos(e.target.value)}
+                        placeholder="Ex: 5"
+                        className="w-full input-custom rounded-xl px-3 py-2 text-sm"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs text-slate-400 mb-1 font-medium">
+                        Dívida Líquida (R$ — vazio = R$ 0,00)
+                      </label>
+                      <input
+                        type="text"
+                        value={valDcfDivida}
+                        onChange={(e) => setValDcfDivida(e.target.value)}
+                        placeholder="0.00"
+                        className="w-full input-custom rounded-xl px-3 py-2 text-sm"
+                      />
+                    </div>
+                    <div className="col-span-2">
+                      <label className="block text-xs text-slate-400 mb-1 font-medium">
+                        Quantidade de Ações em Circulação
+                      </label>
+                      <input
+                        type="text"
+                        value={valDcfAcoes}
+                        onChange={(e) => setValDcfAcoes(e.target.value)}
+                        placeholder="Ex: 500000000"
+                        className="w-full input-custom rounded-xl px-3 py-2 text-sm"
+                      />
+                    </div>
+                  </div>
+                </div>
+
                 <button
                   type="button"
                   onClick={abrirModalCompraValuation}
@@ -1914,12 +2758,12 @@ export default function App() {
                       </div>
                       {valResult.margemSegurancaGraham !== null && (
                         <span
-                          className={`text-[11px] font-semibold block ${
+                          className={`selo-sinal mt-1 ${
                             valResult.classificacaoMargemGraham === 'positiva'
-                              ? 'text-emerald-400'
+                              ? 'selo-sinal-ok'
                               : valResult.classificacaoMargemGraham === 'zero'
-                              ? 'text-blue-400'
-                              : 'text-rose-400'
+                              ? 'selo-sinal-neutro'
+                              : 'selo-sinal-ruim'
                           }`}
                         >
                           Margem: {valResult.descricaoMargemGraham}
@@ -1952,12 +2796,12 @@ export default function App() {
                       </span>
                       {valResult.margemSegurancaBazin !== null && (
                         <span
-                          className={`text-[11px] font-semibold block ${
+                          className={`selo-sinal mt-1 ${
                             valResult.classificacaoMargemBazin === 'positiva'
-                              ? 'text-emerald-400'
+                              ? 'selo-sinal-ok'
                               : valResult.classificacaoMargemBazin === 'zero'
-                              ? 'text-blue-400'
-                              : 'text-rose-400'
+                              ? 'selo-sinal-neutro'
+                              : 'selo-sinal-ruim'
                           }`}
                         >
                           Margem: {valResult.descricaoMargemBazin}
@@ -1966,6 +2810,48 @@ export default function App() {
                       {valResult.bazinInaplicavelMotivo && (
                         <p className="text-[10px] text-amber-400">
                           {valResult.bazinInaplicavelMotivo}
+                        </p>
+                      )}
+                    </div>
+
+                    {/* DCF — Fluxo de Caixa Descontado (CC03.3, item médio 15) */}
+                    <div className="bg-[#0b0e17] p-3.5 rounded-xl border border-slate-800 space-y-1 sm:col-span-2">
+                      <span className="text-[10px] text-slate-400 block uppercase font-semibold">
+                        Valor Justo (DCF — Fluxo de Caixa Descontado)
+                      </span>
+                      <div className="flex items-baseline justify-between">
+                        <span className="text-base font-bold text-white">
+                          {valResult.dcf?.valorPorAcao !== null && valResult.dcf?.valorPorAcao !== undefined
+                            ? `R$ ${valResult.dcf.valorPorAcao.toFixed(2)}`
+                            : 'Inaplicável'}
+                        </span>
+                      </div>
+                      <span className="text-[10px] text-slate-400 block">
+                        {valResult.dcf?.premissasTexto}
+                      </span>
+                      {valResult.dcf?.valorEmpresa !== null && valResult.dcf?.valorEmpresa !== undefined && (
+                        <span className="text-[10px] text-slate-400 block">
+                          Valor da empresa: R$ {valResult.dcf.valorEmpresa.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                          {' · '}Valor terminal (Gordon): R$ {valResult.dcf.valorTerminal?.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                          {' · '}Equity: R$ {valResult.dcf.valorEquity?.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                        </span>
+                      )}
+                      {valResult.dcf?.margemSeguranca !== null && valResult.dcf?.margemSeguranca !== undefined && (
+                        <span
+                          className={`selo-sinal mt-1 ${
+                            valResult.dcf.classificacaoMargem === 'positiva'
+                              ? 'selo-sinal-ok'
+                              : valResult.dcf.classificacaoMargem === 'zero'
+                              ? 'selo-sinal-neutro'
+                              : 'selo-sinal-ruim'
+                          }`}
+                        >
+                          Margem: {valResult.dcf.descricaoMargem}
+                        </span>
+                      )}
+                      {valResult.dcf?.motivo && (
+                        <p className="text-[10px] text-amber-400">
+                          {valResult.dcf.motivo}
                         </p>
                       )}
                     </div>
@@ -2011,6 +2897,16 @@ export default function App() {
                     • <strong>Modelo Bazin</strong> = DPA (12M) / Yield Alvo decimal: Depende da
                     regularidade e sustentabilidade dos proventos. Dividendos extraordinários não
                     devem ser interpretados como recorrentes.
+                  </p>
+                  <p>
+                    • <strong>DCF (Fluxo de Caixa Descontado)</strong> = soma dos fluxos de caixa
+                    livre projetados descontados pela taxa informada + valor presente do valor
+                    terminal de Gordon (FCL do ano seguinte / (taxa − crescimento na
+                    perpetuidade)). Valor do equity = valor da empresa − dívida líquida; valor por
+                    ação = equity / quantidade de ações. O resultado depende integralmente das
+                    premissas informadas — pequenas mudanças na taxa ou nos crescimentos alteram
+                    muito o valor. O FCL base é informado pelo usuário a partir da DFC; a extração
+                    automática de FCO e CAPEX da DFP é um próximo passo.
                   </p>
                   <p>
                     • <strong>Margem de Segurança (%)</strong> = ((Valor Estimado - Cotação Atual) /
@@ -2061,6 +2957,73 @@ export default function App() {
                   📄 FII de Papel (CRIs & Recebíveis)
                 </button>
               </div>
+
+              {/* Calculadora de FII — veredito primeiro, detalhe depois (recomendações finais).
+                  Usa os indicadores já calculados pelo sistema para o fundo selecionado. */}
+              {fiisBiblioteca.length === 0 ? (
+                <div className="bg-[#0b0e17] p-4 rounded-xl border border-amber-500/50 text-xs text-amber-200 leading-relaxed">
+                  Nenhum FII na biblioteca ainda. Cadastre um FII (aba Biblioteca → Novo Ativo)
+                  ou importe o Informe Mensal CVM (aba Biblioteca → Importar Bases B3 / CVM)
+                  para calcular os indicadores aqui. Sem valor patrimonial por cota, o P/VP
+                  aparece como “Sem dados suficientes” — o valor nunca é inventado.
+                </div>
+              ) : (
+                fiiAtivoSelecionado && (
+                  <>
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-400 mb-1">
+                        Selecionar FII da biblioteca
+                      </label>
+                      <select
+                        value={fiiAtivoSelecionado.ticker}
+                        onChange={(e) => setFiiSelecionado(e.target.value)}
+                        className="w-full input-custom rounded-xl px-3 py-2.5 text-sm"
+                      >
+                        {fiisBiblioteca.map((a) => (
+                          <option key={a.ticker} value={a.ticker}>
+                            {a.ticker} — {a.nome} (R$ {a.cotacao.toFixed(2)})
+                          </option>
+                        ))}
+                      </select>
+                      <p className="text-[11px] text-slate-500 mt-1">
+                        Origem: {fiiAtivoSelecionado.origem || 'Não informada'} | Data de
+                        referência: {fiiAtivoSelecionado.dataReferencia || 'Não informada'}
+                      </p>
+                    </div>
+
+                    {fiiVeredito && (
+                      <div className="bg-[#0b0e17] p-4 rounded-xl border border-slate-800 space-y-2">
+                        <div className="flex items-center justify-between gap-2">
+                          <h3 className="text-xs font-bold text-white uppercase tracking-wider">
+                            Veredito — preço vs. valor patrimonial
+                          </h3>
+                          <span className={`selo-sinal ${fiiVeredito.classeSelo}`}>
+                            {fiiVeredito.selo}
+                          </span>
+                        </div>
+                        <p className="text-sm font-bold text-white">{fiiVeredito.titulo}</p>
+                        <p className="text-[11px] text-slate-400 leading-relaxed">
+                          {fiiVeredito.detalhe}
+                        </p>
+                        {fiiVeredito.dy && (
+                          <p className="text-[11px] text-slate-300">
+                            Dividend Yield: <strong className="text-white">{fiiVeredito.dy}</strong>{' '}
+                            (quando a distribuição por cota está informada)
+                          </p>
+                        )}
+                      </div>
+                    )}
+
+                    <div>
+                      <h3 className="text-xs font-bold text-white uppercase tracking-wider mb-2">
+                        Indicadores calculados —{' '}
+                        {fiiModalidade === 'tijolo' ? 'FII de Tijolo' : 'FII de Papel'}
+                      </h3>
+                      {renderListaIndicadores(fiiIndicadores)}
+                    </div>
+                  </>
+                )
+              )}
 
               <div className="bg-[#0b0e17] p-5 rounded-xl border border-slate-800 text-xs text-slate-300 space-y-3">
                 {fiiModalidade === 'tijolo' ? (
@@ -2132,6 +3095,72 @@ export default function App() {
                   produtores.
                 </p>
               </div>
+
+              {/* Calculadora de FIAGRO — veredito primeiro, detalhe depois (recomendações finais).
+                  Usa os indicadores já calculados pelo sistema para o fundo selecionado. */}
+              {fiagrosBiblioteca.length === 0 ? (
+                <div className="bg-[#0b0e17] p-4 rounded-xl border border-amber-500/50 text-xs text-amber-200 leading-relaxed">
+                  Nenhum FIAGRO na biblioteca ainda. Cadastre um FIAGRO (aba Biblioteca → Novo
+                  Ativo) ou importe o Informe Mensal CVM (aba Biblioteca → Importar Bases B3 /
+                  CVM) para calcular os indicadores aqui. Sem VPA por cota, o P/VP aparece
+                  como “Sem dados suficientes” — o valor nunca é inventado.
+                </div>
+              ) : (
+                fiagroAtivoSelecionado && (
+                  <>
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-400 mb-1">
+                        Selecionar FIAGRO da biblioteca
+                      </label>
+                      <select
+                        value={fiagroAtivoSelecionado.ticker}
+                        onChange={(e) => setFiagroSelecionado(e.target.value)}
+                        className="w-full input-custom rounded-xl px-3 py-2.5 text-sm"
+                      >
+                        {fiagrosBiblioteca.map((a) => (
+                          <option key={a.ticker} value={a.ticker}>
+                            {a.ticker} — {a.nome} (R$ {a.cotacao.toFixed(2)})
+                          </option>
+                        ))}
+                      </select>
+                      <p className="text-[11px] text-slate-500 mt-1">
+                        Origem: {fiagroAtivoSelecionado.origem || 'Não informada'} | Data de
+                        referência: {fiagroAtivoSelecionado.dataReferencia || 'Não informada'}
+                      </p>
+                    </div>
+
+                    {fiagroVeredito && (
+                      <div className="bg-[#0b0e17] p-4 rounded-xl border border-slate-800 space-y-2">
+                        <div className="flex items-center justify-between gap-2">
+                          <h3 className="text-xs font-bold text-white uppercase tracking-wider">
+                            Veredito — preço vs. valor patrimonial
+                          </h3>
+                          <span className={`selo-sinal ${fiagroVeredito.classeSelo}`}>
+                            {fiagroVeredito.selo}
+                          </span>
+                        </div>
+                        <p className="text-sm font-bold text-white">{fiagroVeredito.titulo}</p>
+                        <p className="text-[11px] text-slate-400 leading-relaxed">
+                          {fiagroVeredito.detalhe}
+                        </p>
+                        {fiagroVeredito.dy && (
+                          <p className="text-[11px] text-slate-300">
+                            Dividend Yield: <strong className="text-white">{fiagroVeredito.dy}</strong>{' '}
+                            (quando a distribuição por cota está informada)
+                          </p>
+                        )}
+                      </div>
+                    )}
+
+                    <div>
+                      <h3 className="text-xs font-bold text-white uppercase tracking-wider mb-2">
+                        Indicadores calculados
+                      </h3>
+                      {renderListaIndicadores(fiagroIndicadores)}
+                    </div>
+                  </>
+                )
+              )}
 
               <div className="bg-[#0b0e17] p-5 rounded-xl border border-slate-800 text-xs text-slate-300 space-y-3">
                 <h3 className="font-bold text-amber-400 text-sm">
@@ -2241,7 +3270,14 @@ export default function App() {
                     {bibliotecaFiltrada.length === 0 ? (
                       <tr>
                         <td colSpan={10} className="p-6 text-center text-slate-500">
-                          Nenhum ativo encontrado com os filtros aplicados.
+                          {biblioteca.length === 0 ? (
+                            <span>
+                              Sua biblioteca está vazia. Importe as bases da B3/CVM com o botão
+                              “Importar Bases B3 / CVM” acima, ou cadastre um ativo com “Novo Ativo”.
+                            </span>
+                          ) : (
+                            'Nenhum ativo encontrado com os filtros aplicados.'
+                          )}
                         </td>
                       </tr>
                     ) : (
@@ -2271,11 +3307,34 @@ export default function App() {
                             <td className="p-3.5 text-slate-300">
                               {ativo.dpa !== null && ativo.dpa > 0 ? `R$ ${ativo.dpa.toFixed(2)}` : '—'}
                             </td>
-                            <td className="p-3.5 text-emerald-400 font-semibold">
+                            <td className="p-3.5 text-slate-200 font-semibold">
                               {dyCalc !== null && dyCalc > 0 ? `${dyCalc.toFixed(2)}%` : '—'}
                             </td>
-                            <td className="p-3.5 text-blue-300 font-semibold">
-                              {pvpCalc !== null ? `${pvpCalc.toFixed(2)}x` : '—'}
+                            <td className="p-3.5">
+                              {pvpCalc !== null ? (
+                                <div>
+                                  <span
+                                    className={`font-semibold ${
+                                      pvpCalc < 1
+                                        ? 'text-sinal-ok-texto'
+                                        : pvpCalc <= 1.5
+                                        ? 'text-slate-200'
+                                        : 'text-sinal-atencao-texto'
+                                    }`}
+                                  >
+                                    {pvpCalc.toFixed(2)}x
+                                  </span>
+                                  <span className="block text-[10px] text-slate-500">
+                                    {pvpCalc < 1
+                                      ? 'Abaixo do valor patrimonial'
+                                      : pvpCalc <= 1.5
+                                      ? 'Até a referência (1,5x)'
+                                      : 'Acima da referência (1,5x)'}
+                                  </span>
+                                </div>
+                              ) : (
+                                <span className="text-slate-500">—</span>
+                              )}
                             </td>
                             <td className="p-3.5 text-right space-x-2">
                               <button
@@ -2342,8 +3401,8 @@ export default function App() {
                     <span
                       className={`text-xs font-bold ${
                         metricasCarteira.rentabilidadeCalculavelPerc >= 0
-                          ? 'text-emerald-400'
-                          : 'text-rose-400'
+                          ? 'text-sinal-ok-texto'
+                          : 'text-sinal-ruim-texto'
                       }`}
                     >
                       {metricasCarteira.rentabilidadeCalculavelPerc >= 0 ? '+' : ''}
@@ -2495,7 +3554,7 @@ export default function App() {
                                 <span>{pos.ticker}</span>
                                 {!ativo && (
                                   <span
-                                    className="text-[9px] uppercase px-1.5 py-0.5 rounded bg-amber-950/80 border border-amber-600/50 text-amber-400 font-semibold"
+                                    className="selo-sinal selo-sinal-atencao"
                                     title="Ativo não cadastrado no catálogo da biblioteca"
                                   >
                                     Não catalogado
@@ -2509,7 +3568,7 @@ export default function App() {
                               {cotacaoValida !== null ? (
                                 `R$ ${cotacaoValida.toFixed(2)}`
                               ) : (
-                                <span className="text-amber-400 italic font-medium">Cotação indisponível</span>
+                                <span className="text-sinal-atencao-texto italic font-medium">Cotação indisponível</span>
                               )}
                             </td>
                             <td className="p-3.5 text-slate-300">
@@ -2531,7 +3590,7 @@ export default function App() {
                             </td>
                             <td className="p-3.5 font-semibold">
                               {resultado !== null ? (
-                                <span className={resultado >= 0 ? 'text-emerald-400' : 'text-rose-400'}>
+                                <span className={resultado >= 0 ? 'text-sinal-ok-texto' : 'text-sinal-ruim-texto'}>
                                   {resultado >= 0 ? '+' : ''}R$ {resultado.toFixed(2)}
                                 </span>
                               ) : (
@@ -2540,7 +3599,7 @@ export default function App() {
                             </td>
                             <td className="p-3.5 font-bold">
                               {rent !== null ? (
-                                <span className={rent >= 0 ? 'text-emerald-400' : 'text-rose-400'}>
+                                <span className={rent >= 0 ? 'text-sinal-ok-texto' : 'text-sinal-ruim-texto'}>
                                   {rent >= 0 ? '+' : ''}
                                   {rent.toFixed(2)}%
                                 </span>
@@ -2638,6 +3697,21 @@ export default function App() {
                 </div>
                 <div>
                   <label className="block text-xs text-slate-400 mb-1 font-medium">
+                    Inflação Esperada (% a.a.)
+                  </label>
+                  <input
+                    type="text"
+                    value={simInflacao}
+                    onChange={(e) => setSimInflacao(e.target.value)}
+                    className="w-full input-custom rounded-xl px-3 py-2 text-sm"
+                    placeholder="Ex: 4.5"
+                  />
+                  <span className="text-[10px] text-slate-500 mt-1 block">
+                    Usada só para mostrar o retorno real abaixo (não muda o cálculo nominal).
+                  </span>
+                </div>
+                <div>
+                  <label className="block text-xs text-slate-400 mb-1 font-medium">
                     Prazo em Anos (Máx. 50 anos)
                   </label>
                   <input
@@ -2696,6 +3770,34 @@ export default function App() {
                       })}
                     </span>
                   </div>
+                  {/* Retorno real (recomendações finais): taxa nominal descontada da inflação. */}
+                  {simResumo.taxaRealAnual !== null ? (
+                    <>
+                      <div className="flex justify-between text-slate-400">
+                        <span>Taxa real anual (descontada a inflação):</span>
+                        <strong className="text-slate-200">
+                          {simResumo.taxaRealAnual.toFixed(2)}% a.a.
+                        </strong>
+                      </div>
+                      {simResumo.patrimonioFinalReal !== null && (
+                        <div className="flex justify-between text-slate-400">
+                          <span>Patrimônio final em valores de hoje:</span>
+                          <strong className="text-slate-200">
+                            R${' '}
+                            {simResumo.patrimonioFinalReal.toLocaleString('pt-BR', {
+                              minimumFractionDigits: 2,
+                              maximumFractionDigits: 2
+                            })}
+                          </strong>
+                        </div>
+                      )}
+                    </>
+                  ) : (
+                    <p className="text-[10px] text-amber-400/90">
+                      Informe uma inflação válida (0% a menos de 100% ao ano) para ver o retorno
+                      real.
+                    </p>
+                  )}
                 </div>
               </div>
 
@@ -2720,7 +3822,7 @@ export default function App() {
 
       {/* FOOTER */}
       <footer className="card-bg border-t border-slate-800 py-3 px-4 text-center text-xs text-slate-500">
-        Plataforma Fundamentalista B3 — Checkpoint CC01: Arquitetura Estável, Persistência Resiliente & Cálculos Validados.
+        Plataforma Fundamentalista B3 — Versão 1.0.0 · Seus dados ficam neste dispositivo (uso offline).
       </footer>
 
       {/* MODAL: REGISTRAR COMPRA VALUATION */}
@@ -3526,11 +4628,13 @@ export default function App() {
                     🏛️ Importador de Bases Públicas Oficiais (B3 COTAHIST + CVM DFP / FII / FIAGRO)
                   </h3>
                   <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-indigo-950 border border-indigo-500 text-indigo-300">
-                    Modo Homologação Offline-First
+                    Processamento local e offline
                   </span>
                 </div>
                 <p className="text-xs text-slate-400 mt-0.5">
-                  Processe pacotes .ZIP, .CSV ou .TXT da B3 e da CVM com reconciliação por ISIN/CNPJ, normalização de escala monetária e prévia segura antes de atualizar a Biblioteca.
+                  Envie os arquivos .ZIP, .CSV ou .TXT da B3 e da CVM. O sistema confere cada
+                  registro e mostra uma prévia — nada é gravado na sua biblioteca sem a sua
+                  confirmação.
                 </p>
               </div>
               <button
@@ -3558,7 +4662,7 @@ export default function App() {
                   </label>
                   <button
                     type="button"
-                    onClick={handleExecutarHomologacaoCC03}
+                    onClick={() => handleExecutarHomologacaoCC03()}
                     disabled={modalBasesPublicas.carregando}
                     className="bg-indigo-700 hover:bg-indigo-600 text-white text-xs font-bold px-4 py-2.5 rounded-xl transition cursor-pointer flex items-center gap-2 border border-indigo-500/50"
                   >
@@ -3573,6 +4677,16 @@ export default function App() {
                       <span>↻ Retomar / Reprocessar</span>
                     </button>
                   )}
+                  <button
+                    type="button"
+                    disabled={modalBasesPublicas.carregando}
+                    onClick={() =>
+                      setModalBasesPublicas((prev) => ({ ...prev, abaDetalhe: 'associacoes' }))
+                    }
+                    className="bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold px-3.5 py-2.5 rounded-xl transition cursor-pointer flex items-center gap-1.5 border border-slate-600"
+                  >
+                    <span>🔗 Associações manuais ({vinculosManuais.length})</span>
+                  </button>
                 </div>
                 <div className="text-[11px] text-slate-400">
                   Suporta: <code className="text-blue-300">COTAHIST_D*.ZIP</code>,{' '}
@@ -3663,8 +4777,12 @@ export default function App() {
                         label: `Pendentes de Correspondência (${modalBasesPublicas.previa.itensPendentesCorrespondencia.length})`
                       },
                       {
+                        id: 'associacoes',
+                        label: `Associações manuais (${vinculosManuais.length})`
+                      },
+                      {
                         id: 'conflitos',
-                        label: `Conflitos, Duplicidades & Campos Null (${
+                        label: `Conflitos, duplicidades e campos ausentes (${
                           modalBasesPublicas.previa.conflitosEDuplicidades.length +
                           modalBasesPublicas.previa.camposAusentesRelatorio.length
                         })`
@@ -3727,8 +4845,8 @@ export default function App() {
                               </td>
                               <td className="p-2.5">{item.classe}</td>
                               <td className="p-2.5 text-[11px] text-slate-300">
-                                <div>ISIN: {item.isin || 'N/D'}</div>
-                                <div>CNPJ: {item.cnpj || 'N/D'}</div>
+                                <div>ISIN: {item.isin || 'Não informado'}</div>
+                                <div>CNPJ: {item.cnpj || 'Não informado'}</div>
                               </td>
                               <td className="p-2.5 text-[11px] text-blue-300 font-semibold">
                                 {item.criterioReconciliacao}
@@ -3745,7 +4863,7 @@ export default function App() {
                                     </span>
                                   </div>
                                 ) : (
-                                  <span className="text-slate-500">Preservada</span>
+                                  <span className="text-slate-500">Mantida da biblioteca</span>
                                 )}
                               </td>
                               <td className="p-2.5">
@@ -3760,7 +4878,7 @@ export default function App() {
                                     </span>
                                   </div>
                                 ) : (
-                                  <span className="text-amber-400 text-[11px]">null (Ausente)</span>
+                                  <span className="text-sinal-atencao-texto text-[11px]">Ausente</span>
                                 )}
                               </td>
                               <td className="p-2.5">
@@ -3775,7 +4893,7 @@ export default function App() {
                                     </span>
                                   </div>
                                 ) : (
-                                  <span className="text-slate-500 text-[11px]">null</span>
+                                  <span className="text-slate-500 text-[11px]">—</span>
                                 )}
                               </td>
                               <td className="p-2.5">
@@ -3795,15 +4913,15 @@ export default function App() {
                                     {item.pvpCalculado.valorNormalizado.toFixed(2)}x
                                   </span>
                                 ) : (
-                                  <span className="text-slate-500">DADO_INSUFICIENTE</span>
+                                  <span className="text-slate-500">Sem dados suficientes</span>
                                 )}
                               </td>
                               <td className="p-2.5">
                                 <span
-                                  className={`px-2 py-0.5 rounded text-[10px] font-bold ${
+                                  className={`selo-sinal ${
                                     item.status === 'APROVADO'
-                                      ? 'bg-emerald-950 text-emerald-300 border border-emerald-600'
-                                      : 'bg-amber-950 text-amber-300 border border-amber-600'
+                                      ? 'selo-sinal-ok'
+                                      : 'selo-sinal-atencao'
                                   }`}
                                 >
                                   {item.status === 'APROVADO'
@@ -3851,13 +4969,13 @@ export default function App() {
                               Fonte identificada:{' '}
                               <strong className="text-indigo-300">{arq.tipoFonte}</strong> |
                               Registros válidos: <strong>{arq.quantidadeRegistros}</strong> | Datas:{' '}
-                              {arq.datasReferenciaEncontradas.join(', ') || 'N/D'}
+                              {arq.datasReferenciaEncontradas.join(', ') || 'Não informado'}
                             </div>
                             <div className="text-[10px] text-slate-500 font-mono">
                               Compactado: {arq.tamanhoComprimidoBytes ?? arq.tamanhoBytes} B |
                               Descompactado est.: {arq.tamanhoDescompactadoEstimadoBytes ?? arq.tamanhoBytes} B |
                               Codificação: {arq.codificacaoDetectada || 'UTF-8'} | SHA-256:{' '}
-                              {arq.hashSha256 ? `${arq.hashSha256.slice(0, 16)}...` : 'N/D'}
+                              {arq.hashSha256 ? `${arq.hashSha256.slice(0, 16)}...` : 'Não informado'}
                             </div>
                           </div>
                           <div>
@@ -3879,6 +4997,23 @@ export default function App() {
                   {/* SUB-ABA: PENDENTES DE CORRESPONDÊNCIA */}
                   {modalBasesPublicas.abaDetalhe === 'pendentes' && (
                     <div className="space-y-2 text-xs">
+                      {modalBasesPublicas.previa.itensPendentesCorrespondencia.length > 0 && (
+                        <div className="bg-[#0b0e17] p-3 rounded-xl border border-slate-800 flex flex-wrap justify-between items-center gap-2">
+                          <span className="text-slate-400">
+                            Estes registros não têm correspondência automática. Você pode
+                            vinculá-los a um ativo da sua biblioteca, um por vez.
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setModalBasesPublicas((prev) => ({ ...prev, abaDetalhe: 'associacoes' }))
+                            }
+                            className="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold cursor-pointer"
+                          >
+                            Resolver por associação manual →
+                          </button>
+                        </div>
+                      )}
                       {modalBasesPublicas.previa.itensPendentesCorrespondencia.length === 0 ? (
                         <div className="p-6 text-center text-slate-400 bg-[#0b0e17] rounded-xl border border-slate-800">
                           Nenhum registro pendente de correspondência.
@@ -3892,8 +5027,8 @@ export default function App() {
                             <div>
                               <strong className="text-amber-300">{p.nomeOrigem}</strong>
                               <div className="text-[11px] text-slate-400">
-                                Identificador: {p.identificadorOrigem} | CNPJ: {p.cnpj || 'N/D'} |
-                                ISIN: {p.isin || 'N/D'}
+                                Identificador: {p.identificadorOrigem} | CNPJ: {p.cnpj || 'Não informado'} |
+                                ISIN: {p.isin || 'Não informado'}
                               </div>
                               <div className="text-[11px] text-slate-500 mt-0.5">
                                 {p.ressalvas.join(' ')}
@@ -3928,7 +5063,7 @@ export default function App() {
 
                       <div className="bg-[#0b0e17] p-3.5 rounded-xl border border-slate-800">
                         <h4 className="font-bold text-blue-400 mb-2">
-                          Campos Ausentes Preservados como null (Sem Conversão para Zero)
+                          Campos ausentes mantidos em branco (sem virar zero)
                         </h4>
                         <div className="space-y-1.5">
                           {modalBasesPublicas.previa.camposAusentesRelatorio.map((rel, i) => (
@@ -4019,7 +5154,7 @@ export default function App() {
                                     <strong>
                                       {v.valorNormalizado !== null
                                         ? `${v.valorNormalizado} (${v.unidadeNormalizada})`
-                                        : 'null'}
+                                        : 'Ausente'}
                                     </strong>{' '}
                                     <span className="text-[10px] text-slate-500">
                                       [orig: {String(v.valorOriginal ?? 'null')}]
@@ -4053,7 +5188,7 @@ export default function App() {
                                   Campos Ausentes (null) e Ressalvas:
                                 </strong>
                                 <div className="text-amber-300 mb-1">
-                                  Campos null: {at.camposAusentesNull.join(', ') || 'Nenhum'}
+                                  Campos ausentes: {at.camposAusentesNull.join(', ') || 'Nenhum'}
                                 </div>
                                 {at.observacoesAuditoria.map((obs, idx) => (
                                   <div key={idx} className="text-slate-400 text-[10px]">
@@ -4066,9 +5201,45 @@ export default function App() {
                         ))}
                       </div>
                     )}
+
+                  {/* SUB-ABA: ASSOCIAÇÕES MANUAIS */}
+                  {modalBasesPublicas.abaDetalhe === 'associacoes' && renderAbaAssociacoes()}
                 </div>
               )}
+
+              {/* Sem prévia: a tela de associações continua alcançável para gerenciar
+                  as associações já salvas. */}
+              {modalBasesPublicas.abaDetalhe === 'associacoes' &&
+                !modalBasesPublicas.previa &&
+                !modalBasesPublicas.carregando &&
+                renderAbaAssociacoes()}
             </div>
+
+            {/* Importação bloqueada — explica o motivo e o que fazer (CC03.4).
+                Antes, o botão "Confirmar" apenas ficava desabilitado sem dizer por quê. */}
+            {modalBasesPublicas.previa && !modalBasesPublicas.previa.podeConfirmarImportacao && (
+              <div className="p-3 rounded-xl border border-sinal-ruim-borda bg-sinal-ruim-fundo text-xs text-sinal-ruim-texto" role="alert">
+                <strong className="block mb-1">Importação bloqueada — nada foi gravado</strong>
+                <span className="block mb-1">
+                  Os arquivos foram lidos, mas a qualidade dos dados não passou na verificação.
+                  Corrija os arquivos e envie novamente, ou revise os itens na aba “Conflitos,
+                  duplicidades e campos ausentes”.
+                </span>
+                {modalBasesPublicas.previa.gatesQualidade &&
+                modalBasesPublicas.previa.gatesQualidade.bloqueios.length > 0 ? (
+                  <ul className="list-disc list-inside space-y-0.5 mt-1">
+                    {modalBasesPublicas.previa.gatesQualidade.bloqueios.map((motivo, i) => (
+                      <li key={i}>{motivo}</li>
+                    ))}
+                  </ul>
+                ) : (
+                  <span className="block mt-1">
+                    Motivo: a prévia não atendeu aos critérios mínimos de qualidade. Veja os
+                    detalhes nas abas de arquivos e conflitos acima.
+                  </span>
+                )}
+              </div>
+            )}
 
             {modalBasesPublicas.previa?.payloadCompativelPersistencia && (
               modalBasesPublicas.previa.payloadCompativelPersistencia.rejeitados > 0 ||

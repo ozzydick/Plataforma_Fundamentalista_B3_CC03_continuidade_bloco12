@@ -4,7 +4,7 @@ import * as vm from 'vm';
 import { ServiceCalculation, ValuationResult } from '../src/services/calculation';
 import { ServiceValidation } from '../src/services/validation';
 import { ServicePersistence, UNIFIED_STORAGE_KEY, LEGACY_KEY_BIB } from '../src/services/storage';
-import { AtivoFundamentalista } from '../src/types';
+import { AtivoFundamentalista, DadosFII, FichaFinanceiraCompleta } from '../src/types';
 
 type TestStatus = 'APROVADO' | 'REPROVADO' | 'NÃO EXECUTADO' | 'BLOQUEADO';
 
@@ -458,9 +458,13 @@ runTest('T28', 'Consistência dos resultados entre HTML e TypeScript', () => {
   for (const [p, l, v, d, y] of vetores) {
     const resTS: ValuationResult = ServiceCalculation.avaliarValuation(p, l, v, d, y);
     const resHTML: ValuationResult = htmlApp.ServiceCalculation.avaliarValuation(p, l, v, d, y);
+    // CC03.3 — item médio 15: o artefato HTML legado (CC01, congelado) não
+    // implementa o DCF; a paridade aqui cobre Graham/Bazin/indicadores/
+    // diagnóstico. O DCF é testado à parte (T45–T52).
+    const { dcf: _dcfTS, ...resTSsemDcf } = resTS as ValuationResult & { dcf?: unknown };
     assert(
-      JSON.stringify(resTS) === JSON.stringify(resHTML),
-      `Divergência detectada para vetor [${p}, ${l}, ${v}, ${d}, ${y}]:\nTS: ${JSON.stringify(resTS)}\nHTML: ${JSON.stringify(resHTML)}`
+      JSON.stringify(resTSsemDcf) === JSON.stringify(resHTML),
+      `Divergência detectada para vetor [${p}, ${l}, ${v}, ${d}, ${y}]:\nTS: ${JSON.stringify(resTSsemDcf)}\nHTML: ${JSON.stringify(resHTML)}`
     );
   }
 
@@ -806,8 +810,211 @@ runTest('T38', 'Importação e atualização de ativos via JSON com paridade TS/
   return `JSON processado com sucesso: PETR4 atualizado (Cotação=40, LPA=8 via P/L, VPA=32 via P/VP, DPA=5 via DY) e 1 inválido rejeitado.`;
 });
 
+// ---------------------------------------------------------------------------
+// Regressão CC03.2 — item crítico 1 (P/VP fabricado): VP ausente NUNCA pode ser
+// substituído pela cotação. Antes da correção, um FII sem VP retornava P/VP
+// 1.00x com situação CALCULADO, como se fosse negociado exatamente a valor
+// patrimonial. O comportamento correto é P/VP nulo + DADO_INSUFICIENTE.
+// ---------------------------------------------------------------------------
+
+// T39 — FII tijolo sem objeto tijolo (VP ausente) não fabrica P/VP
+runTest('T39', 'FII tijolo sem VP não fabrica P/VP 1.00x (regressão CC03.2-1)', () => {
+  const dados: DadosFII = { modalidade: 'tijolo' };
+  const inds = ServiceCalculation.calcularIndicadoresFII(dados, 100.0, '2026-10-31');
+  const pvp = inds.find((i) => i.nome.startsWith('P/VP'));
+  assert(pvp !== undefined, 'P/VP deve existir como indicador com status explícito');
+  assert(pvp!.resultado === null && pvp!.situacao === 'DADO_INSUFICIENTE', `Esperado P/VP nulo/DADO_INSUFICIENTE, obtido ${pvp!.resultado}/${pvp!.situacao}`);
+  return `P/VP sem VP: resultado=null, situação=DADO_INSUFICIENTE (antes da correção: 1.00x CALCULADO)`;
+});
+
+// T40 — FII papel sem objeto papel (VP ausente) não fabrica P/VP
+runTest('T40', 'FII papel sem VP não fabrica P/VP 1.00x (regressão CC03.2-1)', () => {
+  const dados: DadosFII = { modalidade: 'papel' };
+  const inds = ServiceCalculation.calcularIndicadoresFII(dados, 100.0, '2026-10-31');
+  const pvp = inds.find((i) => i.nome.startsWith('P/VP'));
+  assert(pvp !== undefined, 'P/VP deve existir como indicador com status explícito');
+  assert(pvp!.resultado === null && pvp!.situacao === 'DADO_INSUFICIENTE', `Esperado P/VP nulo/DADO_INSUFICIENTE, obtido ${pvp!.resultado}/${pvp!.situacao}`);
+  return `P/VP sem VP: resultado=null, situação=DADO_INSUFICIENTE (antes da correção: 1.00x CALCULADO)`;
+});
+
+// T41 — FII híbrido e FOF sem VP em nenhum objeto não fabricam P/VP
+runTest('T41', 'FII híbrido/FOF sem VP não fabrica P/VP 1.00x (regressão CC03.2-1)', () => {
+  for (const modalidade of ['hibrido', 'fundo_de_fundos', 'outros'] as const) {
+    const dados: DadosFII = { modalidade };
+    const inds = ServiceCalculation.calcularIndicadoresFII(dados, 100.0, '2026-10-31');
+    const pvp = inds.find((i) => i.nome.startsWith('P/VP'));
+    assert(pvp !== undefined, `P/VP deve existir como indicador (${modalidade})`);
+    assert(pvp!.resultado === null && pvp!.situacao === 'DADO_INSUFICIENTE', `Esperado P/VP nulo/DADO_INSUFICIENTE (${modalidade}), obtido ${pvp!.resultado}/${pvp!.situacao}`);
+  }
+  return `P/VP sem VP nas 3 modalidades: resultado=null, situação=DADO_INSUFICIENTE`;
+});
+
+// T42 — FII com VP presente continua calculando P/VP normalmente
+runTest('T42', 'FII com VP presente calcula P/VP normalmente (regressão CC03.2-1)', () => {
+  const tijolo: DadosFII = { modalidade: 'tijolo', tijolo: { valorPatrimonialCota: 80.0, cotacao: 100.0 } };
+  const indsTijolo = ServiceCalculation.calcularIndicadoresFII(tijolo, 100.0, '2026-10-31');
+  const pvpTijolo = indsTijolo.find((i) => i.nome.startsWith('P/VP'));
+  assert(pvpTijolo?.resultado === 1.25 && pvpTijolo?.situacao === 'CALCULADO', `Esperado P/VP 1.25 CALCULADO (tijolo), obtido ${pvpTijolo?.resultado}/${pvpTijolo?.situacao}`);
+
+  const hibrido: DadosFII = { modalidade: 'hibrido', outros: { valorPatrimonialCota: 50.0, cotacao: 100.0 } };
+  const indsHibrido = ServiceCalculation.calcularIndicadoresFII(hibrido, 100.0, '2026-10-31');
+  const pvpHibrido = indsHibrido.find((i) => i.nome.startsWith('P/VP'));
+  assert(pvpHibrido?.resultado === 2 && pvpHibrido?.situacao === 'CALCULADO', `Esperado P/VP 2.00 CALCULADO (híbrido), obtido ${pvpHibrido?.resultado}/${pvpHibrido?.situacao}`);
+  return `P/VP com VP presente: tijolo 100/80 = 1.25x, híbrido 100/50 = 2.00x, ambos CALCULADO`;
+});
+
+// T43 — FII tijolo com VP explícito null (objeto presente, VP ausente) não fabrica P/VP
+runTest('T43', 'FII tijolo com VP null explícito não fabrica P/VP (regressão CC03.2-1)', () => {
+  const dados: DadosFII = { modalidade: 'tijolo', tijolo: { valorPatrimonialCota: null, cotacao: 100.0 } };
+  const inds = ServiceCalculation.calcularIndicadoresFII(dados, 100.0, '2026-10-31');
+  const pvp = inds.find((i) => i.nome.startsWith('P/VP'));
+  assert(pvp !== undefined && pvp!.resultado === null && pvp!.situacao === 'DADO_INSUFICIENTE', `Esperado P/VP nulo/DADO_INSUFICIENTE, obtido ${pvp?.resultado}/${pvp?.situacao}`);
+  return `P/VP com VP null explícito: resultado=null, situação=DADO_INSUFICIENTE`;
+});
+
+// T44 — Ficha FII/FIAGRO sem dados não fabrica P/VP via fallback da ficha
+runTest('T44', 'Ficha FII/FIAGRO sem dados não fabrica P/VP 1.00x (regressão CC03.2-1)', () => {
+  const fichaFii: FichaFinanceiraCompleta = {
+    id: 'ficha_TEST11', ticker: 'TEST11', nome: 'FII sem VP', classe: 'FII',
+    cotacao: 100.0, cotacaoManual: true, dataReferencia: '2026-10-31', origem: 'TESTE',
+    indicadores: {}, historicoCotacoes: []
+  } as FichaFinanceiraCompleta;
+  const indsFii = ServiceCalculation.calcularIndicadoresFicha(fichaFii);
+  const pvpFii = indsFii.find((i) => i.nome.startsWith('P/VP'));
+  assert(pvpFii !== undefined && pvpFii!.resultado === null && pvpFii!.situacao === 'DADO_INSUFICIENTE', `Esperado P/VP nulo/DADO_INSUFICIENTE (FII), obtido ${pvpFii?.resultado}/${pvpFii?.situacao}`);
+
+  const fichaFiagro: FichaFinanceiraCompleta = {
+    id: 'ficha_FGAG11', ticker: 'FGAG11', nome: 'FIAGRO sem VPA', classe: 'FIAGRO',
+    cotacao: 100.0, cotacaoManual: true, dataReferencia: '2026-10-31', origem: 'TESTE',
+    indicadores: {}, historicoCotacoes: []
+  } as FichaFinanceiraCompleta;
+  const indsFiagro = ServiceCalculation.calcularIndicadoresFicha(fichaFiagro);
+  const pvpFiagro = indsFiagro.find((i) => i.nome.startsWith('P/VP'));
+  assert(pvpFiagro !== undefined && pvpFiagro!.resultado === null && pvpFiagro!.situacao === 'DADO_INSUFICIENTE', `Esperado P/VP nulo/DADO_INSUFICIENTE (FIAGRO), obtido ${pvpFiagro?.resultado}/${pvpFiagro?.situacao}`);
+  return `P/VP via ficha sem dados: FII e FIAGRO com resultado=null, situação=DADO_INSUFICIENTE`;
+});
+
+// CC03.3 — item médio 15: DCF (Fluxo de Caixa Descontado) com premissas explícitas.
+// Gabarito calculado à mão (conferido com cálculo independente em Node):
+// FCL0=100, taxa=10%, crescimento=5%, perpetuidade=3%, n=5, dívida=200, 10 ações, cotação=120:
+// FCLs 105 / 110,25 / 115,7625 / 121,550625 / 127,62815625
+// PV fluxos ≈ 435,8121 · VT = 131,457001/0,07 ≈ 1877,9572 · PV VT ≈ 1166,0636
+// EV ≈ 1601,8757 · Equity ≈ 1401,8757 · valor/ação ≈ 140,1876 · margem ≈ +14,4004%
+function quaseIgual(a: number | null, b: number, tol = 0.01): boolean {
+  return a !== null && Math.abs(a - b) <= tol;
+}
+
+runTest('T45', 'DCF gabarito completo com valor terminal de Gordon (CC03.3-15)', () => {
+  const r = ServiceCalculation.calcularDcf({
+    fluxoCaixaLivreBase: 100,
+    taxaDesconto: 10,
+    crescimentoFluxoCaixa: 5,
+    crescimentoPerpetuidade: 3,
+    anosProjecao: 5,
+    dividaLiquida: 200,
+    quantidadeAcoes: 10,
+    cotacao: 120
+  });
+  assert(quaseIgual(r.valorPresenteFluxos, 435.8121), `PV fluxos esperado 435.8121, obtido ${r.valorPresenteFluxos}`);
+  assert(quaseIgual(r.valorTerminal, 1877.9572), `VT esperado 1877.9572, obtido ${r.valorTerminal}`);
+  assert(quaseIgual(r.valorPresenteValorTerminal, 1166.0636), `PV VT esperado 1166.0636, obtido ${r.valorPresenteValorTerminal}`);
+  assert(quaseIgual(r.valorEmpresa, 1601.8757), `EV esperado 1601.8757, obtido ${r.valorEmpresa}`);
+  assert(quaseIgual(r.valorEquity, 1401.8757), `Equity esperado 1401.8757, obtido ${r.valorEquity}`);
+  assert(quaseIgual(r.valorPorAcao, 140.1876), `Valor/ação esperado 140.1876, obtido ${r.valorPorAcao}`);
+  assert(quaseIgual(r.margemSeguranca, 14.4004), `Margem esperada 14.4004%, obtida ${r.margemSeguranca}`);
+  assert(r.classificacaoMargem === 'positiva', `Classificação esperada positiva, obtida ${r.classificacaoMargem}`);
+  assert(r.motivo === undefined, `Sem motivo de inaplicabilidade esperado, obtido ${r.motivo}`);
+  return `DCF gabarito: PV fluxos ${r.valorPresenteFluxos?.toFixed(4)}, VT ${r.valorTerminal?.toFixed(4)}, EV ${r.valorEmpresa?.toFixed(4)}, valor/ação R$ ${r.valorPorAcao?.toFixed(4)}, margem ${r.margemSeguranca?.toFixed(4)}%`;
+});
+
+runTest('T46', 'DCF sem quantidade de ações calcula empresa/equity e explica o valor por ação (CC03.3-15)', () => {
+  const r = ServiceCalculation.calcularDcf({
+    fluxoCaixaLivreBase: 100,
+    taxaDesconto: 10,
+    crescimentoFluxoCaixa: 5,
+    crescimentoPerpetuidade: 3,
+    anosProjecao: 5,
+    dividaLiquida: 200
+  });
+  assert(quaseIgual(r.valorEmpresa, 1601.8757), `EV esperado 1601.8757, obtido ${r.valorEmpresa}`);
+  assert(quaseIgual(r.valorEquity, 1401.8757), `Equity esperado 1401.8757, obtido ${r.valorEquity}`);
+  assert(r.valorPorAcao === null, `Valor/ação deve ser null sem quantidade de ações, obtido ${r.valorPorAcao}`);
+  assert(!!r.motivo && r.motivo.toLowerCase().includes('ações'), `Motivo deve mencionar quantidade de ações, obtido ${r.motivo}`);
+  return `DCF sem ações: EV ${r.valorEmpresa?.toFixed(2)}, equity ${r.valorEquity?.toFixed(2)}, valor/ação null com motivo explícito`;
+});
+
+runTest('T47', 'DCF sem FCL base é inaplicável com motivo explícito (CC03.3-15)', () => {
+  const r = ServiceCalculation.calcularDcf({
+    fluxoCaixaLivreBase: '',
+    taxaDesconto: 10,
+    crescimentoFluxoCaixa: 5,
+    crescimentoPerpetuidade: 3,
+    anosProjecao: 5
+  });
+  assert(r.valorPorAcao === null && r.valorEmpresa === null, 'DCF sem FCL não pode produzir valores');
+  assert(!!r.motivo && r.motivo.includes('fluxo de caixa livre base'), `Motivo deve mencionar o FCL base, obtido ${r.motivo}`);
+  return `DCF sem FCL: inaplicável — ${r.motivo}`;
+});
+
+runTest('T48', 'DCF com FCL zero ou negativo é inaplicável (CC03.3-15)', () => {
+  const rZero = ServiceCalculation.calcularDcf({
+    fluxoCaixaLivreBase: 0, taxaDesconto: 10, crescimentoFluxoCaixa: 5, crescimentoPerpetuidade: 3, anosProjecao: 5
+  });
+  const rNeg = ServiceCalculation.calcularDcf({
+    fluxoCaixaLivreBase: -50, taxaDesconto: 10, crescimentoFluxoCaixa: 5, crescimentoPerpetuidade: 3, anosProjecao: 5
+  });
+  assert(rZero.valorEmpresa === null && !!rZero.motivo, 'FCL zero deve ser inaplicável');
+  assert(rNeg.valorEmpresa === null && !!rNeg.motivo, 'FCL negativo deve ser inaplicável');
+  return `DCF FCL zero/negativo: ambos inaplicáveis com motivo explícito`;
+});
+
+runTest('T49', 'DCF com perpetuidade maior ou igual à taxa é inaplicável — Gordon diverge (CC03.3-15)', () => {
+  const r = ServiceCalculation.calcularDcf({
+    fluxoCaixaLivreBase: 100, taxaDesconto: 10, crescimentoFluxoCaixa: 5, crescimentoPerpetuidade: 10, anosProjecao: 5
+  });
+  assert(r.valorEmpresa === null && !!r.motivo && r.motivo.toLowerCase().includes('perpetuidade'), `Motivo deve mencionar perpetuidade, obtido ${r.motivo}`);
+  return `DCF perpetuidade 10% >= taxa 10%: inaplicável — ${r.motivo}`;
+});
+
+runTest('T50', 'DCF com crescimento maior ou igual à taxa é inaplicável (CC03.3-15)', () => {
+  const r = ServiceCalculation.calcularDcf({
+    fluxoCaixaLivreBase: 100, taxaDesconto: 10, crescimentoFluxoCaixa: 12, crescimentoPerpetuidade: 3, anosProjecao: 5
+  });
+  assert(r.valorEmpresa === null && !!r.motivo, 'Crescimento >= taxa deve ser inaplicável');
+  return `DCF crescimento 12% >= taxa 10%: inaplicável — ${r.motivo}`;
+});
+
+runTest('T51', 'DCF com anos de projeção fora de 1–30 é inaplicável (CC03.3-15)', () => {
+  for (const anos of [0, 31, 2.5]) {
+    const r = ServiceCalculation.calcularDcf({
+      fluxoCaixaLivreBase: 100, taxaDesconto: 10, crescimentoFluxoCaixa: 5, crescimentoPerpetuidade: 3, anosProjecao: anos
+    });
+    assert(r.valorEmpresa === null && !!r.motivo, `Anos=${anos} deve ser inaplicável`);
+  }
+  return `DCF anos 0, 31 e 2.5: todos inaplicáveis com motivo explícito`;
+});
+
+runTest('T52', 'avaliarValuation integra o DCF sem afetar Graham/Bazin (CC03.3-15)', () => {
+  const comDcf = ServiceCalculation.avaliarValuation(120, 4.5, 34.0, 2.8, '6.0', {
+    fluxoCaixaLivreBase: 100,
+    taxaDesconto: 10,
+    crescimentoFluxoCaixa: 5,
+    crescimentoPerpetuidade: 3,
+    anosProjecao: 5,
+    dividaLiquida: 200,
+    quantidadeAcoes: 10,
+    cotacao: 120
+  });
+  assert(quaseIgual(comDcf.dcf?.valorPorAcao ?? null, 140.1876), `DCF integrado esperado 140.1876, obtido ${comDcf.dcf?.valorPorAcao}`);
+  assert(comDcf.graham !== null && comDcf.bazin !== null, 'Graham e Bazin seguem calculados com o DCF presente');
+  const semDcf = ServiceCalculation.avaliarValuation(120, 4.5, 34.0, 2.8, '6.0');
+  assert(semDcf.dcf !== null && semDcf.dcf.valorPorAcao === null && !!semDcf.dcf.motivo, 'Sem premissas, o DCF fica inaplicável com motivo, sem quebrar o valuation');
+  assert(semDcf.graham !== null && semDcf.bazin !== null, 'Graham e Bazin seguem calculados sem o DCF');
+  return `Valuation com DCF: valor/ação R$ ${comDcf.dcf?.valorPorAcao?.toFixed(2)}; sem DCF: inaplicável com motivo, Graham/Bazin intactos`;
+});
+
 console.log('================================================================================');
-console.log('RELATÓRIO DE EXECUÇÃO — SUITE DE TESTES VALUATION (38 CENÁRIOS OBRIGATÓRIOS)');
+console.log('RELATÓRIO DE EXECUÇÃO — SUITE DE TESTES VALUATION (52 CENÁRIOS OBRIGATÓRIOS)');
 console.log('================================================================================');
 
 const aprovados = results.filter(r => r.status === 'APROVADO');

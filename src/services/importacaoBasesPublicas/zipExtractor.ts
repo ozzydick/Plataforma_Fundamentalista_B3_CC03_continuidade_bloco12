@@ -92,20 +92,36 @@ export function verificarSequenciaUtf8Valida(
  * Decodifica bytes de arquivos públicos da B3 / CVM:
  * Tenta UTF-8 estrito primeiro; se encontrar sequência inválida (comum em arquivos ISO-8859-1 / Windows-1252 da CVM e B3),
  * faz fallback automático para windows-1252 / iso-8859-1 preservando acentuação ("ÚLTIMO", "ORDINÁRIA", "AÇÕES", etc.).
+ * CC03.3 — item médio 11: remove BOM inicial (U+FEFF em UTF-8, ou "ï»¿"
+ * quando o BOM foi decodificado como windows-1252) para que o cabeçalho
+ * do CSV seja reconhecido pelos parsers.
  */
 export function decodificarBytesTextoPublico(bytes: Uint8Array): string {
+  let texto: string;
   try {
     const utf8Decoder = new TextDecoder('utf-8', { fatal: true });
-    return utf8Decoder.decode(bytes);
+    texto = utf8Decoder.decode(bytes);
   } catch {
     try {
       const winDecoder = new TextDecoder('windows-1252');
-      return winDecoder.decode(bytes);
+      texto = winDecoder.decode(bytes);
     } catch {
       const latin1Decoder = new TextDecoder('iso-8859-1');
-      return latin1Decoder.decode(bytes);
+      texto = latin1Decoder.decode(bytes);
     }
   }
+  return removerBomInicialTexto(texto);
+}
+
+/**
+ * CC03.3 — item médio 11: remove o BOM (Byte Order Mark) do início de um
+ * texto já decodificado. Cobre U+FEFF (UTF-8/UTF-16) e a sequência "ï»¿"
+ * (bytes EF BB BF lidos como windows-1252).
+ */
+export function removerBomInicialTexto(texto: string): string {
+  if (texto.charCodeAt(0) === 0xfeff) return texto.slice(1);
+  if (texto.startsWith('ï»¿')) return texto.slice(3);
+  return texto;
 }
 
 /**
@@ -281,7 +297,11 @@ export async function calcularSha256FonteIncremental(
     if (signal?.aborted) throw new Error('Operação cancelada pelo usuário durante o cálculo do hash SHA-256.');
     const bytes = await fonte.lerFatia(0, fonte.tamanhoTotal);
     if (signal?.aborted) throw new Error('Operação cancelada pelo usuário durante o cálculo do hash SHA-256.');
-    const digest = await cryptoNativo.digest('SHA-256', bytes);
+    // CORREÇÃO CC03.2 — item crítico 5a: `bytes` é Uint8Array<ArrayBufferLike> e o
+    // tipo BufferSource do WebCrypto exige ArrayBuffer (não SharedArrayBuffer).
+    // A cópia garante um ArrayBuffer próprio e mantém o hash idêntico.
+    const bytesParaHash: Uint8Array<ArrayBuffer> = new Uint8Array(bytes);
+    const digest = await cryptoNativo.digest('SHA-256', bytesParaHash);
     return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('');
   }
 
@@ -832,6 +852,8 @@ export async function processarStreamLinhasIncremental(params: {
   ) => Promise<void> | void;
 }): Promise<{
   codificacaoDetectada: 'UTF-8' | 'WINDOWS-1252';
+  /** CC03.3 — item médio 11: avisos de codificação (ex.: U+FFFD detectado). */
+  avisosCodificacao: string[];
   totalBytesLidos: number;
   totalLinhasLidas: number;
   totalBlocosLidos: number;
@@ -883,6 +905,60 @@ export async function processarStreamLinhasIncremental(params: {
   };
 
   try {
+    // CC03.3 — item médio 11: detecção de codificação por AMOSTRA (até
+    // 64 KB) em vez de só o primeiro chunk. Arquivos que começam em ASCII
+    // puro e trazem acentos windows-1252 mais adiante eram decodificados
+    // como UTF-8 e corrompidos silenciosamente ("ÚLTIMO" → "�LTIMO",
+    // descartando linhas DFP). A amostra é validada como UTF-8 estrito;
+    // se inválida, usa windows-1252. Limitação residual documentada: se
+    // o primeiro byte não-ASCII surgir depois dos primeiros 64 KB, a
+    // detecção ainda pode errar — nesse caso o aviso de U+FFFD abaixo
+    // torna a falha visível em vez de silenciosa.
+    const TAMANHO_AMOSTRA_CODIFICACAO = 65536;
+    const filaAmostra: Uint8Array[] = [];
+    let amostraTamanho = 0;
+    let amostraEsgotouStream = false;
+    while (amostraTamanho < TAMANHO_AMOSTRA_CODIFICACAO) {
+      if (params.signal?.aborted) {
+        await reader.cancel('Cancelado pelo usuário');
+        return {
+          codificacaoDetectada: 'UTF-8',
+          avisosCodificacao: [],
+          totalBytesLidos,
+          totalLinhasLidas,
+          totalBlocosLidos,
+          registrosCruzandoFronteiraBloco,
+          buffersTemporariosLiberados,
+          picoMemoriaBytes,
+          cancelado: true
+        };
+      }
+      const leituraAmostra = await reader.read();
+      if (leituraAmostra.done) {
+        amostraEsgotouStream = true;
+        break;
+      }
+      if (!leituraAmostra.value || leituraAmostra.value.byteLength === 0) continue;
+      filaAmostra.push(leituraAmostra.value);
+      amostraTamanho += leituraAmostra.value.byteLength;
+    }
+    {
+      const amostraTotal = new Uint8Array(amostraTamanho);
+      let deslocamento = 0;
+      for (const parte of filaAmostra) {
+        amostraTotal.set(parte, deslocamento);
+        deslocamento += parte.byteLength;
+      }
+      const ehUtf8Amostra = verificarSequenciaUtf8Valida(
+        amostraTotal,
+        !amostraEsgotouStream
+      );
+      codificacaoDetectada = ehUtf8Amostra ? 'UTF-8' : 'WINDOWS-1252';
+      decoder = new TextDecoder(ehUtf8Amostra ? 'utf-8' : 'windows-1252');
+    }
+    let ehPrimeiraLinha = true;
+    const avisosCodificacao: string[] = [];
+
     while (true) {
       if (params.signal?.aborted) {
         await reader.cancel('Cancelado pelo usuário');
@@ -891,6 +967,7 @@ export async function processarStreamLinhasIncremental(params: {
         buffersTemporariosLiberados++;
         return {
           codificacaoDetectada: codificacaoDetectada || 'UTF-8',
+          avisosCodificacao,
           totalBytesLidos,
           totalLinhasLidas,
           totalBlocosLidos,
@@ -901,18 +978,19 @@ export async function processarStreamLinhasIncremental(params: {
         };
       }
 
-      const { done, value } = await reader.read();
-      if (done) break;
+      let value: Uint8Array | undefined;
+      if (filaAmostra.length > 0) {
+        value = filaAmostra.shift();
+      } else {
+        if (amostraEsgotouStream) break;
+        const leitura = await reader.read();
+        if (leitura.done) break;
+        value = leitura.value;
+      }
       if (!value || value.byteLength === 0) continue;
 
       totalBlocosLidos++;
       totalBytesLidos += value.byteLength;
-
-      if (!decoder) {
-        const ehUtf8 = verificarSequenciaUtf8Valida(value, true);
-        codificacaoDetectada = ehUtf8 ? 'UTF-8' : 'WINDOWS-1252';
-        decoder = new TextDecoder(ehUtf8 ? 'utf-8' : 'windows-1252');
-      }
 
       atualizarMemoriaEVerificarLimite(value.byteLength + fragmentoPendente.length * 2);
 
@@ -930,9 +1008,22 @@ export async function processarStreamLinhasIncremental(params: {
           fragmentoPendente.length > 0 ? fragmentoPendente + pedaco : pedaco;
         fragmentoPendente = '';
 
-        const linhaLimpa = linhaCompleta.endsWith('\r')
+        let linhaLimpa = linhaCompleta.endsWith('\r')
           ? linhaCompleta.slice(0, -1)
           : linhaCompleta;
+
+        // CC03.3 — item médio 11: remove o BOM da primeira linha e
+        // sinaliza caracteres de substituição (U+FFFD), que indicam
+        // decodificação com encoding errado, em vez de corromper em silêncio.
+        if (ehPrimeiraLinha) {
+          ehPrimeiraLinha = false;
+          linhaLimpa = removerBomInicialTexto(linhaLimpa);
+        }
+        if (linhaLimpa.includes('\uFFFD') && avisosCodificacao.length === 0) {
+          avisosCodificacao.push(
+            'Caractere de substituição (U+FFFD) detectado no conteúdo: possível erro de codificação (arquivo pode não ser UTF-8 nem windows-1252); verifique acentos nas linhas afetadas.'
+          );
+        }
 
         totalLinhasLidas++;
         const bytesLinhaEstimados = linhaLimpa.length * 2;
@@ -980,9 +1071,20 @@ export async function processarStreamLinhasIncremental(params: {
     }
 
     if (fragmentoPendente.length > 0) {
-      const ultimaLinha = fragmentoPendente.endsWith('\r')
+      let ultimaLinha = fragmentoPendente.endsWith('\r')
         ? fragmentoPendente.slice(0, -1)
         : fragmentoPendente;
+      // CC03.3 — item médio 11: BOM também pode estar na última linha
+      // quando o arquivo tem uma única linha (sem quebra no final).
+      if (ehPrimeiraLinha) {
+        ehPrimeiraLinha = false;
+        ultimaLinha = removerBomInicialTexto(ultimaLinha);
+      }
+      if (ultimaLinha.includes('\uFFFD') && avisosCodificacao.length === 0) {
+        avisosCodificacao.push(
+          'Caractere de substituição (U+FFFD) detectado no conteúdo: possível erro de codificação (arquivo pode não ser UTF-8 nem windows-1252); verifique acentos nas linhas afetadas.'
+        );
+      }
       if (ultimaLinha.length > 0) {
         totalLinhasLidas++;
         if (ultimaLinha.length * 2 > limiteLinhaBytes) {
@@ -1008,6 +1110,7 @@ export async function processarStreamLinhasIncremental(params: {
 
     return {
       codificacaoDetectada: codificacaoDetectada || 'UTF-8',
+      avisosCodificacao,
       totalBytesLidos,
       totalLinhasLidas,
       totalBlocosLidos,
@@ -1033,14 +1136,18 @@ export function iterarLinhasTextoIncremental(
   conteudo: string,
   onLinha: (linhaSemCr: string, numeroLinha1Based: number) => void
 ): number {
+  // CC03.3 — item médio 11: remove o BOM inicial para que o cabeçalho do
+  // CSV seja reconhecido pelos parsers (ex.: "\uFEFFCNPJ_CIA" virava uma
+  // coluna desconhecida e o arquivo era rejeitado ou lido como nulo).
+  const conteudoSemBom = removerBomInicialTexto(conteudo);
   let cursor = 0;
   let numLinha = 0;
-  const len = conteudo.length;
+  const len = conteudoSemBom.length;
 
   while (cursor < len) {
-    let idx = conteudo.indexOf('\n', cursor);
+    let idx = conteudoSemBom.indexOf('\n', cursor);
     if (idx === -1) idx = len;
-    let linha = conteudo.slice(cursor, idx);
+    let linha = conteudoSemBom.slice(cursor, idx);
     if (linha.endsWith('\r')) {
       linha = linha.slice(0, -1);
     }

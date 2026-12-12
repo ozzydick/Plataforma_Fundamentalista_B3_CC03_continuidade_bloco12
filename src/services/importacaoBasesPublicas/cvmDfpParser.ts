@@ -181,6 +181,187 @@ function localizarContaValidada(
 }
 
 /**
+ * Extrai FCO (conta 6.01) e CAPEX (subconta de 6.02) da DFC da DFP para o DCF.
+ * Recomendações finais — reutiliza `localizarContaValidada` e a normalização
+ * monetária CVM; não cria fórmula nova (FCL = FCO + CAPEX, com o CAPEX saindo
+ * da DFC como valor negativo, i.e. saída de caixa de investimento).
+ *
+ * Regras de segurança (nunca estimar):
+ * - FCO: conta exata 6.01 "Caixa Líquido Atividades Operacionais". Ausente => null.
+ * - CAPEX: subconta de 6.02 (código 6.02.xx) cuja descrição indique aquisição
+ *   de imobilizado. Exige casamento ÚNICO e inequívoco: 0 candidatas => null
+ *   ("conta não encontrada"); 2+ candidatas => null ("casamento ambíguo",
+ *   com as candidatas listadas no motivo). Linhas de alienação/venda/baixa
+ *   ou de intangível puro NÃO são casadas. A conta total 6.02 (investimento
+ *   líquido) nunca é usada como CAPEX — ela agrega alienações e aplicações.
+ * - FCL: só quando FCO e CAPEX foram extraídos; caso contrário null.
+ * Cada valor carrega a conta DFP de origem em `fonte`, para exibição na tela.
+ */
+export function extrairFluxoCaixaDfp(
+  contasConsolidado: LinhaContaDfpCvm[],
+  contasIndividual: LinhaContaDfpCvm[],
+  dtRefer: string,
+  versao: number
+): {
+  fluxoCaixaOperacional: ValorNormalizadoAuditavel<number | null>;
+  capex: ValorNormalizadoAuditavel<number | null>;
+  fluxoCaixaLivre: ValorNormalizadoAuditavel<number | null>;
+} {
+  const temConsolidado = contasConsolidado.length > 0;
+  const contasBase = temConsolidado ? contasConsolidado : contasIndividual;
+  const tipoPreferencial = temConsolidado ? 'CONSOLIDADO' : 'INDIVIDUAL';
+  const fonteLabel = `CVM DFP (${tipoPreferencial} v${versao})`;
+
+  const converter = (
+    campo: string,
+    conta: LinhaContaDfpCvm | null,
+    motivoAusente?: string
+  ): ValorNormalizadoAuditavel<number | null> => {
+    if (!conta || conta.vlContaOriginal === null) {
+      return criarValorAuditavelAusente(campo, 'R$', fonteLabel, dtRefer, motivoAusente);
+    }
+    return normalizarValorMonetarioCvm({
+      campo,
+      valorOriginal: conta.vlContaOriginal,
+      escalaMoeda: conta.escalaMoeda,
+      ehValorPorAcao: false,
+      fonte: `${fonteLabel} [${conta.cdConta} - ${conta.dsConta}]`,
+      arquivoOrigem: conta.arquivoOrigem || fonteLabel,
+      dataReferencia: conta.dtFimExerc || dtRefer
+    });
+  };
+
+  // --- FCO: conta 6.01 exata ---
+  const contaFco = localizarContaValidada(contasBase, [
+    {
+      contextoGrupo: 'DFC',
+      codigosExatos: ['6.01'],
+      palavrasChaveDescricao: [
+        'caixa liquido atividades operacionais',
+        'caixa liquido das atividades operacionais',
+        'fluxo de caixa das atividades operacionais',
+        'caixa gerado pelas operacoes'
+      ]
+    }
+  ]);
+  const fluxoCaixaOperacional = converter(
+    'fluxoCaixaOperacional',
+    contaFco,
+    'Conta 6.01 (Caixa Líquido Atividades Operacionais) não localizada na DFC da DFP; preservado null — o DCF mantém a entrada manual do fluxo de caixa.'
+  );
+
+  // --- CAPEX: subconta de 6.02 de aquisição de imobilizado, casamento único ---
+  const norm = (s: string) =>
+    (s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  const frasesAquisicaoImobilizado = [
+    'aquisicao de imobilizado',
+    'aquisicoes de imobilizado',
+    'aquisicao de ativo imobilizado',
+    'aquisicao de bens do ativo imobilizado',
+    'aquisicao de imobilizado e intangivel',
+    'adicao ao imobilizado',
+    'adicoes ao imobilizado',
+    'compra de imobilizado'
+  ];
+  const palavrasExcluidas = [
+    'alienacao',
+    'venda',
+    'baixa',
+    'recebimento',
+    'resgate',
+    'dividendos',
+    'juros',
+    'emprestimo',
+    'financiamento',
+    'aplicacao financeira'
+  ];
+  const candidatosCapex: LinhaContaDfpCvm[] = [];
+  for (const c of contasBase) {
+    const grpUpper = (c.grupoDfp || '').toUpperCase();
+    if (!(grpUpper.includes('DFC') || grpUpper.includes('FLUXO DE CAIXA'))) continue;
+    const codigo = c.cdConta.trim();
+    // Subconta de 6.02 (6.02.xx); a conta total 6.02 nunca é CAPEX.
+    if (!codigo.startsWith('6.02.') || codigo === '6.02') continue;
+    if (c.vlContaOriginal === null) continue;
+    const desc = norm(c.dsConta);
+    if (palavrasExcluidas.some((ex) => desc.includes(ex))) continue;
+    if (frasesAquisicaoImobilizado.some((f) => desc.includes(f))) {
+      candidatosCapex.push(c);
+    }
+  }
+
+  let capex: ValorNormalizadoAuditavel<number | null>;
+  let contaCapex: LinhaContaDfpCvm | null = null;
+  if (candidatosCapex.length === 1) {
+    contaCapex = candidatosCapex[0];
+    capex = converter('capex', contaCapex);
+    capex = {
+      ...capex,
+      metodologia:
+        'CAPEX extraído da subconta de investimento da DFC (aquisição de imobilizado). ' +
+        'Na DFC, saídas de caixa de investimento são negativas; o FCL soma FCO + CAPEX.'
+    };
+  } else if (candidatosCapex.length === 0) {
+    capex = criarValorAuditavelAusente(
+      'capex',
+      'R$',
+      fonteLabel,
+      dtRefer,
+      'Nenhuma subconta de 6.02 com descrição de aquisição de imobilizado foi localizada na DFC da DFP; preservado null — o DCF mantém a entrada manual (CAPEX não estimado).'
+    );
+  } else {
+    const lista = candidatosCapex.map((c) => `[${c.cdConta} - ${c.dsConta}]`).join('; ');
+    capex = criarValorAuditavelAusente(
+      'capex',
+      'R$',
+      fonteLabel,
+      dtRefer,
+      `Casamento de CAPEX ambíguo: ${candidatosCapex.length} subcontas de 6.02 casam com aquisição de imobilizado (${lista}). Sem casamento único, o CAPEX não foi estimado; preservado null — o DCF mantém a entrada manual.`
+    );
+  }
+
+  // --- FCL = FCO + CAPEX (CAPEX negativo na DFC), só quando ambos existem ---
+  let fluxoCaixaLivre: ValorNormalizadoAuditavel<number | null>;
+  if (
+    fluxoCaixaOperacional.valorNormalizado !== null &&
+    fluxoCaixaOperacional.valorNormalizado !== undefined &&
+    capex.valorNormalizado !== null &&
+    capex.valorNormalizado !== undefined &&
+    contaCapex !== null &&
+    contaFco !== null
+  ) {
+    const fcl = fluxoCaixaOperacional.valorNormalizado + capex.valorNormalizado;
+    fluxoCaixaLivre = {
+      campo: 'fluxoCaixaLivre',
+      valorOriginal: `${fluxoCaixaOperacional.valorNormalizado} + (${capex.valorNormalizado})`,
+      unidadeOriginal: contaFco.escalaMoeda,
+      valorNormalizado: fcl,
+      unidadeNormalizada: 'R$',
+      fonte: `${fonteLabel} [6.01 - ${contaFco.dsConta}] + [${contaCapex.cdConta} - ${contaCapex.dsConta}]`,
+      arquivoOrigem: contaFco.arquivoOrigem || fonteLabel,
+      dataReferencia: dtRefer,
+      dataEntrega: null,
+      dataProcessamento: new Date().toISOString(),
+      metodologia:
+        'Fluxo de Caixa Livre = FCO (6.01) + CAPEX (subconta de 6.02, negativa na DFC). Só calculado quando ambos foram extraídos com casamento validado.',
+      registroValidacao: `VALIDADO_FCL_DFP: ${fcl} R$ (FCO ${fluxoCaixaOperacional.valorNormalizado} + CAPEX ${capex.valorNormalizado}).`
+    };
+  } else {
+    const faltando =
+      fluxoCaixaOperacional.valorNormalizado === null ? 'FCO (6.01)' : 'CAPEX (6.02)';
+    fluxoCaixaLivre = criarValorAuditavelAusente(
+      'fluxoCaixaLivre',
+      'R$',
+      fonteLabel,
+      dtRefer,
+      `Fluxo de Caixa Livre não derivado: ${faltando} não extraído da DFP; preservado null — o DCF mantém a entrada manual.`
+    );
+  }
+
+  return { fluxoCaixaOperacional, capex, fluxoCaixaLivre };
+}
+
+/**
  * Extrai indicadores fundamentalistas auditáveis de uma companhia a partir das contas DFP selecionadas
  */
 function extrairIndicadoresCompanhiaDfp(
@@ -448,6 +629,9 @@ function extrairIndicadoresCompanhiaDfp(
   ]);
   const proventosDfc = converterConta('proventosDfc', contaProventosDfc, false);
 
+  // Recomendações finais — FCO/CAPEX/FCL para o DCF (contas 6.01 e 6.02).
+  const fluxoCaixa = extrairFluxoCaixaDfp(contasConsolidado, contasIndividual, dtRefer, versao);
+
   return {
     tipoPreferencial,
     indicadores: {
@@ -464,7 +648,10 @@ function extrairIndicadoresCompanhiaDfp(
       lpaOnOficialCvm,
       lpaPnOficialCvm,
       vpaOficialCvm,
-      proventosDfc
+      proventosDfc,
+      fluxoCaixaOperacional: fluxoCaixa.fluxoCaixaOperacional,
+      capex: fluxoCaixa.capex,
+      fluxoCaixaLivre: fluxoCaixa.fluxoCaixaLivre
     },
     avisos
   };

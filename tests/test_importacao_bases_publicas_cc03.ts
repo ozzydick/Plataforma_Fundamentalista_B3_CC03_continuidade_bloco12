@@ -36,7 +36,9 @@ import {
   processarStreamLinhasIncremental,
   extrairArquivosDeZipOffline,
   validarSeparacaoEstritaCamposFinanceiros,
-  verificarParidadeRelatorioContraRegistrosProcessados
+  verificarParidadeRelatorioContraRegistrosProcessados,
+  avaliarGatesQualidadeImportacao,
+  processarBasesPublicasParaPrevia
 } from '../src/services/importacaoBasesPublicas';
 import { ServicePersistence, CATALOGO_PADRAO_B3 } from '../src/services/storage';
 import { ServiceCalculation } from '../src/services/calculation';
@@ -1080,6 +1082,195 @@ async function runTests() {
     !metadataDfpT56.reconhecido && !parecerDfpT56.reconhecido && demonstrativoDfpT56.reconhecido,
     'T56',
     'Catálogo e parecer CVM são ignorados como auxiliares; demonstrativos contábeis válidos permanecem reconhecidos'
+  );
+
+  // -------------------------------------------------------------------------
+  // Regressão CC03.2 — item crítico 4 (trailer do COTAHIST + sanidade de preços)
+  // Antes: o registro "99" era descartado sem leitura e o header nunca era
+  // validado — um arquivo truncado importava como completo. Agora o trailer é
+  // conferido contra as linhas lidas e preços inconsistentes rejeitam a linha.
+  // -------------------------------------------------------------------------
+
+  // T57: arquivo completo com trailer correto é válido e consistente.
+  assert(
+    resB3.valido === true &&
+      resB3.trailerEncontrado === true &&
+      resB3.trailerTotalRegistros === 6 &&
+      resB3.trailerTotalRegistros === resB3.totalLinhasLidas &&
+      resB3.trailerConsistente === true,
+    'T57',
+    'Trailer (registro "99") lido e validado: total 6 confere com as linhas lidas e arquivo é válido'
+  );
+
+  // T58: arquivo truncado (trailer informa 6, mas só 5 linhas existem) é rejeitado.
+  const txtTruncadoT58 = [header, linhaBbasVista, linhaFator100, linhaFracionario, trailer].join('\r\n');
+  const resTruncadoT58 = parseCotahistB3Texto(txtTruncadoT58, 'COTAHIST_D30102026.TXT');
+  assert(
+    resTruncadoT58.valido === false &&
+      resTruncadoT58.trailerEncontrado === true &&
+      resTruncadoT58.trailerTotalRegistros === 6 &&
+      resTruncadoT58.totalLinhasLidas === 5 &&
+      resTruncadoT58.erros.some((e) => e.includes('Trailer') && e.includes('divergente')),
+    'T58',
+    'Arquivo truncado é REJEITADO: trailer informa 6 registros, mas só 5 linhas foram lidas'
+  );
+
+  // T59: arquivo sem trailer é rejeitado (integridade não confirmável).
+  const txtSemTrailerT59 = [header, linhaBbasVista, linhaFator100].join('\r\n');
+  const resSemTrailerT59 = parseCotahistB3Texto(txtSemTrailerT59, 'COTAHIST_D30102026.TXT');
+  assert(
+    resSemTrailerT59.valido === false &&
+      resSemTrailerT59.trailerEncontrado === false &&
+      resSemTrailerT59.erros.some((e) => e.includes('Trailer') && e.includes('ausente')),
+    'T59',
+    'Arquivo sem trailer (registro "99") é REJEITADO com erro explícito de integridade'
+  );
+
+  // T60: linha com preços inconsistentes (PREMIN > PREMAX e PREULT fora do intervalo) é rejeitada.
+  const linhaMinMaiorMaxT60 = construirLinhaCotahist245({
+    dataPregao: '20261030',
+    codBdi: '02',
+    ticker: 'ERRO1',
+    tpMerc: '010',
+    nomeResumido: 'ERRO',
+    especificacao: 'ON',
+    preAbe: 28.10,
+    preMax: 28.00,
+    preMin: 29.00,
+    preMed: 28.38,
+    preUlt: 28.45,
+    preOfc: 28.44,
+    preOfv: 28.46,
+    totNeg: 100,
+    quaTot: 1000,
+    volTot: 28450.0,
+    fatCot: 1,
+    isin: 'BRERROACNOR1'
+  });
+  const linhaUltForaIntervaloT60 = construirLinhaCotahist245({
+    dataPregao: '20261030',
+    codBdi: '02',
+    ticker: 'ERRO2',
+    tpMerc: '010',
+    nomeResumido: 'ERRO',
+    especificacao: 'ON',
+    preAbe: 28.10,
+    preMax: 28.65,
+    preMin: 27.95,
+    preMed: 28.38,
+    preUlt: 29.50,
+    preOfc: 28.44,
+    preOfv: 28.46,
+    totNeg: 100,
+    quaTot: 1000,
+    volTot: 29500.0,
+    fatCot: 1,
+    isin: 'BRERROACNOR2'
+  });
+  const txtPrecosInvalidosT60 = [
+    header,
+    linhaBbasVista,
+    linhaMinMaiorMaxT60,
+    linhaUltForaIntervaloT60,
+    construirTrailerCotahist245(5, 'COTAHIST.2026', '20261030')
+  ].join('\r\n');
+  const resPrecosInvalidosT60 = parseCotahistB3Texto(txtPrecosInvalidosT60, 'COTAHIST_D30102026.TXT');
+  assert(
+    resPrecosInvalidosT60.valido === false &&
+      resPrecosInvalidosT60.registros.length === 1 &&
+      resPrecosInvalidosT60.registros[0].ticker === 'BBAS3' &&
+      resPrecosInvalidosT60.erros.some((e) => e.includes('ERRO1') && e.includes('PREMIN')) &&
+      resPrecosInvalidosT60.erros.some((e) => e.includes('ERRO2') && e.includes('PREULT')),
+    'T60',
+    'Linhas com PREMIN > PREMAX e PREULT fora de [PREMIN, PREMAX] são rejeitadas com erro explícito; só a linha válida entra'
+  );
+
+  // -------------------------------------------------------------------------
+  // Regressão CC03.2 — item crítico 3 (gates de qualidade na importação)
+  // Antes: a única condição para confirmar era "≥1 item no lote" — um lote com
+  // 90% das linhas rejeitadas ou uma DFP sem nenhuma conta casada era confirmado
+  // como APROVADO. Agora os gates bloqueiam a confirmação com motivo explícito.
+  // -------------------------------------------------------------------------
+
+  // T61: lote bom (taxa de rejeição 2%, DFP com contas casadas) é aprovado.
+  const gatesBomT61 = avaliarGatesQualidadeImportacao({
+    arquivos: [
+      { nomeArquivo: 'COTAHIST_D30102026.ZIP', reconhecido: true, registrosAceitos: 98, registrosRejeitados: 2 }
+    ],
+    totalRegistrosLidos: 100,
+    itensReconciliados: 5,
+    itensRejeitados: 0,
+    dfpProcessado: true,
+    dfpContasCasadas: 28
+  });
+  assert(
+    gatesBomT61.aprovado === true && gatesBomT61.bloqueios.length === 0 && gatesBomT61.taxaRejeicao === 0.02,
+    'T61',
+    'Lote bom passa nos gates: taxa de rejeição 2% (limite 10%) e DFP com 28 contas casadas'
+  );
+
+  // T62: lote com 90% de rejeição é bloqueado.
+  const gatesRuimT62 = avaliarGatesQualidadeImportacao({
+    arquivos: [
+      { nomeArquivo: 'COTAHIST_D30102026.ZIP', reconhecido: true, registrosAceitos: 10, registrosRejeitados: 90 }
+    ],
+    totalRegistrosLidos: 100,
+    itensReconciliados: 1,
+    itensRejeitados: 9,
+    dfpProcessado: false,
+    dfpContasCasadas: 0
+  });
+  assert(
+    gatesRuimT62.aprovado === false &&
+      gatesRuimT62.taxaRejeicao === 0.9 &&
+      gatesRuimT62.bloqueios.some((b) => b.includes('90.0%')),
+    'T62',
+    'Lote com 90% de rejeição é BLOQUEADO pelos gates (limite 10%)'
+  );
+
+  // T63: DFP sem nenhuma conta casada é bloqueada, mesmo com rejeição baixa.
+  const gatesDfpVaziaT63 = avaliarGatesQualidadeImportacao({
+    arquivos: [
+      { nomeArquivo: 'dfp_cia_aberta_2025.zip', reconhecido: true, registrosAceitos: 50, registrosRejeitados: 0 }
+    ],
+    totalRegistrosLidos: 50,
+    itensReconciliados: 1,
+    itensRejeitados: 0,
+    dfpProcessado: true,
+    dfpContasCasadas: 0
+  });
+  assert(
+    gatesDfpVaziaT63.aprovado === false &&
+      gatesDfpVaziaT63.bloqueios.some((b) => b.includes('DFP') && b.includes('nenhuma conta')),
+    'T63',
+    'DFP sem nenhuma conta contábil casada é BLOQUEADA pelos gates, mesmo sem rejeições'
+  );
+
+  // T64: integração — ZIP B3 com 1 linha válida e 9 inválidas não pode ser confirmado.
+  const linhasRuinsT64 = Array.from({ length: 9 }, (_, i) => `XXLINHA_INVALIDA_${i}`);
+  const zipRuimT64 = criarPacoteZipOffline([
+    {
+      nomeArquivo: 'COTAHIST_D30102026.TXT',
+      conteudoTexto: [
+        header,
+        linhaBbasVista,
+        ...linhasRuinsT64,
+        construirTrailerCotahist245(12, 'COTAHIST.2026', '20261030')
+      ].join('\r\n')
+    }
+  ]);
+  const previaRuimT64 = await processarBasesPublicasParaPrevia({
+    arquivos: [{ nomeArquivo: 'COTAHIST_D30102026.ZIP', conteudoBytes: zipRuimT64 }],
+    bibliotecaAtual: estadoInicial.biblioteca,
+    modoHomologacao: false
+  });
+  assert(
+    previaRuimT64.podeConfirmarImportacao === false &&
+      previaRuimT64.gatesQualidade?.aprovado === false &&
+      (previaRuimT64.gatesQualidade?.taxaRejeicao ?? 0) > 0.1 &&
+      (previaRuimT64.gatesQualidade?.bloqueios.length ?? 0) > 0,
+    'T64',
+    'Integração: lote B3 com 90% de linhas rejeitadas tem confirmação BLOQUEADA pelos gates (podeConfirmarImportacao=false)'
   );
 
   // T53: Importação parcial exige autorização explícita (não pode ser aceita por padrão).

@@ -108,7 +108,8 @@ function wrapBackupPayload(biblioteca: any[], carteira: any[]) {
   return {
     app: "Plataforma Fundamentalista B3",
     version: "1.0.0-CC01.3",
-    schemaVersion: 1,
+    // CC03.3 - item medio 13: sem schemaVersion - o contrato canonico
+    // CC01.1.4 rejeita qualquer payload de backup que o contenha.
     exportedAt: new Date().toISOString(),
     metadata: {
       totalAtivos: biblioteca.length,
@@ -140,9 +141,8 @@ async function runTestSuite() {
     const payloadValido = {
       app: "Plataforma Fundamentalista B3",
       version: "1.0.0-CC01.3",
-      schemaVersion: 1,
       exportedAt: "2026-10-31T12:00:00.000Z",
-      metadata: { totalAtivos: 2, totalPosicoes: 1 },
+      metadata: { totalAtivos: 2, totalPosicoes: 1, formatVersion: 1 },
       biblioteca: [
         { ticker: "WEGE3", nome: "WEG S.A.", classe: "AÇÃO", cotacao: 52.40, lpa: 1.45, vpa: 8.90, dpa: 0.85, origem: "Backup", dataReferencia: "2026-10-31" },
         { ticker: "HGLG11", nome: "CSHG Logística", classe: "FII", cotacao: 165.20, lpa: 0, vpa: 158.0, dpa: 13.20, origem: "Backup", dataReferencia: "2026-10-31" }
@@ -585,6 +585,7 @@ async function runTestSuite() {
       app: "Plataforma Fundamentalista B3",
       version: "1.0.0-CC01.3",
       exportedAt: "2026-10-31T12:00:00.000Z",
+      metadata: { totalAtivos: 0, totalPosicoes: 2, formatVersion: 1 },
       biblioteca: [],
       carteira: [
         { id: "id_duplicado_1", ticker: "PETR4", qtd: 100, pm: 30.0, dataRegistro: "2026-10-31" },
@@ -758,6 +759,7 @@ async function runTestSuite() {
       app: "Plataforma Fundamentalista B3",
       version: "1.0.0-CC01.3",
       exportedAt: "2026-02-31T12:00:00.000Z",
+      metadata: { totalAtivos: 0, totalPosicoes: 0, formatVersion: 1 },
       biblioteca: [],
       carteira: []
     };
@@ -779,7 +781,7 @@ async function runTestSuite() {
       app: "Plataforma Fundamentalista B3",
       version: "1.0.0-CC01.3",
       exportedAt: "2026-10-31T12:00:00.000Z",
-      metadata: { totalAtivos: 99, totalPosicoes: 0 },
+      metadata: { totalAtivos: 99, totalPosicoes: 0, formatVersion: 1 },
       biblioteca: [
         { ticker: "WEGE3", nome: "WEG S.A.", classe: "AÇÃO", cotacao: 52.0, lpa: 1.4, vpa: 8.8, dpa: 0.8, origem: "Manual", dataReferencia: "2026-10-31" }
       ],
@@ -881,6 +883,7 @@ async function runTestSuite() {
       app: "Plataforma Fundamentalista B3",
       version: "1.0.0-CC01.3",
       exportedAt: "2026-10-31T12:00:00.000Z",
+      metadata: { totalAtivos: 1, totalPosicoes: 0, formatVersion: 1 },
       biblioteca: [
         { ticker: "BOVA11", nome: "iShares Ibovespa ETF", classe: "ETF", cotacao: 120.0, lpa: 0, vpa: 0, dpa: 0, origem: "Manual", dataReferencia: "2026-10-31" }
       ],
@@ -904,7 +907,7 @@ async function runTestSuite() {
       app: "Plataforma Fundamentalista B3",
       version: "1.0.0-CC01.3",
       exportedAt: "2026-10-31T12:00:00.000Z",
-      metadata: { totalAtivos: 0, totalPosicoes: 0 },
+      metadata: { totalAtivos: 0, totalPosicoes: 0, formatVersion: 1 },
       biblioteca: [],
       carteira: []
     };

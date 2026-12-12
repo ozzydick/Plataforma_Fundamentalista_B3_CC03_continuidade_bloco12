@@ -23,6 +23,8 @@ import {
   gerarIdentificadorEstavel
 } from './validation';
 import { gerarFichaPadraoAtivo, calcularIndicadoresFicha } from './calculation';
+import { validarVinculoManual } from './associacoesManuais';
+import type { VinculoIdentidadeAtivo } from './importacaoBasesPublicas/types';
 
 export const UNIFIED_STORAGE_KEY = 'b3_platform_state_v1';
 export const LEGACY_KEY_BIB = 'b3_bib';
@@ -473,11 +475,21 @@ export const ServicePersistence = {
           }
         }
 
+        // Associações manuais de pendências: entradas inválidas são descartadas
+        // na leitura (nunca quebram o carregamento do estado).
+        const vinculosManuais: VinculoIdentidadeAtivo[] = [];
+        if (Array.isArray(unified.vinculosManuais)) {
+          for (const v of unified.vinculosManuais) {
+            const res = validarVinculoManual(v);
+            if (res.valido && res.vinculo) vinculosManuais.push(res.vinculo);
+          }
+        }
+
         currentIntegrityStatus = sessionIsMemoryOnly ? 'MEMORY_ONLY' : 'HEALTHY';
         currentBlockReason = undefined;
 
         if (precisaSalvarIds) {
-          this.salvarEstado({ biblioteca, carteira, fichasFinanceiras, historicoFichas, lotesImportacao });
+          this.salvarEstado({ biblioteca, carteira, fichasFinanceiras, historicoFichas, lotesImportacao, vinculosManuais });
         }
 
         return {
@@ -486,6 +498,7 @@ export const ServicePersistence = {
           fichasFinanceiras,
           historicoFichas,
           lotesImportacao,
+          vinculosManuais,
           storageAvailable,
           isMemoryOnly: sessionIsMemoryOnly,
           quotaWarning: false,
@@ -551,8 +564,13 @@ export const ServicePersistence = {
       currentIntegrityStatus = sessionIsMemoryOnly ? 'MEMORY_ONLY' : 'HEALTHY';
       currentBlockReason = undefined;
 
-      // 1. Gravar estado unificado
-      const resGravacao = this.salvarEstado({ biblioteca, carteira, fichasFinanceiras, historicoFichas });
+      // 1. Gravar estado unificado. vinculosManuais é passado explicitamente
+      // (vazio: o estado unificado está ausente, então não há associações a
+      // preservar) para que salvarEstado não faça a leitura de preservação —
+      // essa leitura deslocaria a releitura de verificação abaixo e quebraria
+      // a detecção de divergência (CC01.1.4 T08). Ver também o mesmo cuidado
+      // em executarRestauracaoSegura.
+      const resGravacao = this.salvarEstado({ biblioteca, carteira, fichasFinanceiras, historicoFichas, vinculosManuais: [] });
       if (!resGravacao.success || resGravacao.memoryOnly) {
         currentIntegrityStatus = 'MEMORY_ONLY';
         currentBlockReason = 'Migração validada, mas a gravação permanente falhou. As chaves legadas foram preservadas.';
@@ -630,7 +648,9 @@ export const ServicePersistence = {
     const historicoFichas: FichaHistoricoItem[] = [];
     currentIntegrityStatus = sessionIsMemoryOnly ? 'MEMORY_ONLY' : 'HEALTHY';
     currentBlockReason = undefined;
-    this.salvarEstado({ biblioteca, carteira, fichasFinanceiras, historicoFichas });
+    // Primeira execução: não há associações a preservar; passar [] evita a
+    // leitura de preservação (mesmo motivo da migração acima).
+    this.salvarEstado({ biblioteca, carteira, fichasFinanceiras, historicoFichas, vinculosManuais: [] });
 
     return {
       biblioteca,
@@ -654,6 +674,7 @@ export const ServicePersistence = {
       fichasFinanceiras?: Record<string, FichaFinanceiraCompleta>;
       historicoFichas?: FichaHistoricoItem[];
       lotesImportacao?: LoteImportacao[];
+      vinculosManuais?: VinculoIdentidadeAtivo[];
     },
     forcarRecuperacao = false
   ): StorageOperationResult {
@@ -667,6 +688,26 @@ export const ServicePersistence = {
     }
 
     try {
+      // Associações manuais: quando o chamador não as informa, preserva as já
+      // gravadas — nenhuma gravação parcial (biblioteca, carteira, lote de
+      // importação, restauração) pode apagá-las em silêncio.
+      let vinculosManuais = estado.vinculosManuais;
+      if (vinculosManuais === undefined) {
+        try {
+          const rawAtual = safeGetItem(UNIFIED_STORAGE_KEY);
+          if (rawAtual !== null) {
+            const atual = JSON.parse(rawAtual);
+            if (Array.isArray(atual?.vinculosManuais)) {
+              vinculosManuais = atual.vinculosManuais.filter(
+                (v: unknown) => validarVinculoManual(v).valido
+              );
+            }
+          }
+        } catch {
+          vinculosManuais = undefined;
+        }
+      }
+
       const unified: UnifiedPlatformState = {
         app: 'Plataforma Fundamentalista B3',
         schemaVersion: 1,
@@ -676,7 +717,8 @@ export const ServicePersistence = {
         carteira: estado.carteira,
         fichasFinanceiras: estado.fichasFinanceiras,
         historicoFichas: estado.historicoFichas,
-        lotesImportacao: estado.lotesImportacao
+        lotesImportacao: estado.lotesImportacao,
+        vinculosManuais
       };
 
       const unifiedJson = JSON.stringify(unified);
@@ -925,6 +967,16 @@ export const ServicePersistence = {
       };
     }
 
+    // CC03.3 — item médio 13: registra se a sessão JÁ estava em modo
+    // memória (MEMORY_ONLY) antes da restauração. Só nesse caso a
+    // gravação apenas em memória conta como sucesso (é o propósito do
+    // modo: o disco já não funciona e os dados vivem na sessão). Se a
+    // sessão estava saudável e a gravação falha no meio da restauração,
+    // o comportamento seguro é abortar e reverter (rollback) — aceitar
+    // "em memória" ali deixaria o disco com o estado antigo e a memória
+    // com o novo, sem o usuário saber.
+    const modoMemoriaAoIniciar = currentIntegrityStatus === 'MEMORY_ONLY';
+
     // 2. Normalizar os dados conforme o contrato oficial
     const backupNormalizado = val.dados;
 
@@ -940,6 +992,30 @@ export const ServicePersistence = {
         erro: `Restauração abortada sem modificar o armazenamento: a captura do snapshot bruto falhou em uma ou mais chaves (${Object.keys(snapshotBrutoAnterior.readErrors).join(', ')}).`,
         isMemoryOnly: sessionIsMemoryOnly
       };
+    }
+
+    // Associações manuais: o backup JSON não as contém; a restauração mantém
+    // as atuais. Elas são extraídas do snapshot JÁ capturado (sem leitura
+    // extra): uma leitura adicional aqui deslocaria a contagem de leituras
+    // da conferência pós-gravação e quebraria a detecção de divergência
+    // (regressão detectada pelos testes CC01.1.3 T02–T06 e CC01.1.4 T03).
+    // A prioridade memória/disco espelha safeGetItem: se a chave foi
+    // modificada em memória nesta sessão, vale o valor em memória.
+    let vinculosManuaisAtuais: VinculoIdentidadeAtivo[] = [];
+    try {
+      const bruto = snapshotBrutoAnterior.modified.includes(UNIFIED_STORAGE_KEY)
+        ? snapshotBrutoAnterior.memoryValues[UNIFIED_STORAGE_KEY]
+        : snapshotBrutoAnterior.values[UNIFIED_STORAGE_KEY];
+      if (typeof bruto === 'string') {
+        const parsed = JSON.parse(bruto);
+        if (Array.isArray(parsed?.vinculosManuais)) {
+          vinculosManuaisAtuais = parsed.vinculosManuais.filter(
+            (v: unknown) => validarVinculoManual(v).valido
+          );
+        }
+      }
+    } catch {
+      vinculosManuaisAtuais = [];
     }
 
     let sucesso = false;
@@ -958,16 +1034,24 @@ export const ServicePersistence = {
         fichasObj = backupNormalizado.fichas as Record<string, FichaFinanceiraCompleta>;
       }
 
-      // 4. Executar a gravação com liberação de recuperação autorizada
+      // 4. Executar a gravação com liberação de recuperação autorizada.
+      // vinculosManuais é passado explicitamente (extraído do snapshot) para
+      // que salvarEstado não faça a leitura de preservação — ver acima.
       const resSalvar = this.salvarEstado({
         biblioteca: backupNormalizado.biblioteca,
         carteira: backupNormalizado.carteira,
         fichasFinanceiras: fichasObj,
-        historicoFichas: backupNormalizado.historicoFichas
+        historicoFichas: backupNormalizado.historicoFichas,
+        vinculosManuais: vinculosManuaisAtuais
       }, true);
 
-      // 5. Verificar o resultado efetivo da persistência permanente
-      if (!resSalvar.success) {
+      // 5. Verificar o resultado efetivo da persistência
+      // CC03.3 — item médio 13: gravação apenas em memória (memoryOnly)
+      // conta como sucesso SOMENTE se a sessão já estava em modo memória
+      // ao iniciar a restauração (ver modoMemoriaAoIniciar acima). Caso
+      // contrário, a falha de escrita aborta a restauração e dispara o
+      // rollback, para não deixar disco e memória divergentes.
+      if (!resSalvar.success && !(resSalvar.memoryOnly && modoMemoriaAoIniciar)) {
         throw new Error(resSalvar.error || 'Falha de escrita no armazenamento permanente.');
       }
 

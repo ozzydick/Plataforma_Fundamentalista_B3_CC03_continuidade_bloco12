@@ -8006,22 +8006,87 @@
         const itensProcessados = [];
 
         const tbody = document.getElementById('bases-publicas-tabela-corpo');
-        tbody.innerHTML = '';
+        tbody.replaceChildren();
+
+        // CC03.3 - item medio 13: construcao segura de DOM (textContent)
+        // em vez de innerHTML - os valores vem de arquivos enviados pelo
+        // usuario e nao podem ser interpretados como HTML.
+        const criarDivTexto = (texto, estilo) => {
+          const div = document.createElement('div');
+          div.style.cssText = estilo;
+          div.textContent = texto;
+          return div;
+        };
 
         itens.forEach(it => {
           const tr = document.createElement('tr');
-          tr.innerHTML = `
-            <td style="font-weight:700;color:#fff;">${it.ticker}<div style="font-size:0.65rem;color:#94a3b8;font-weight:400;">${it.nome}</div></td>
-            <td>${it.classe}</td>
-            <td style="font-size:0.68rem;">ISIN: ${it.isin}<br>CNPJ: ${it.cnpj}</td>
-            <td style="font-size:0.68rem;color:#93c5fd;font-weight:600;">${it.criterio}</td>
-            <td>R$ ${it.cotacao.toFixed(2)}<div style="font-size:0.65rem;color:#94a3b8;">${it.dataCotacao} [orig: ${it.cotacaoOriginalCentavos}]</div></td>
-            <td>${it.vpa !== null ? 'R$ ' + it.vpa.toFixed(4) : '<span style="color:#fbbf24;">null</span>'}</td>
-            <td>${it.lpa !== null ? 'R$ ' + it.lpa.toFixed(4) : '<span style="color:#64748b;">null</span>'}</td>
-            <td>${it.dyMes !== null ? it.dyMes.toFixed(2) + '% a.m.' : '—'}</td>
-            <td>${it.pvp !== null ? it.pvp.toFixed(2) + 'x' : 'DADO_INSUFICIENTE'}</td>
-            <td><span class="badge badge-warning">${it.status}</span><div style="font-size:0.65rem;color:#fde68a;margin-top:0.2rem;">${it.ressalva}</div></td>
-          `;
+          const tdTicker = document.createElement('td');
+          tdTicker.style.fontWeight = '700';
+          tdTicker.style.color = '#fff';
+          tdTicker.appendChild(document.createTextNode(it.ticker));
+          tdTicker.appendChild(criarDivTexto(it.nome, 'font-size:0.65rem;color:#94a3b8;font-weight:400;'));
+          tr.appendChild(tdTicker);
+
+          const tdClasse = document.createElement('td');
+          tdClasse.textContent = it.classe;
+          tr.appendChild(tdClasse);
+
+          const tdIds = document.createElement('td');
+          tdIds.style.fontSize = '0.68rem';
+          tdIds.appendChild(document.createTextNode('ISIN: ' + it.isin));
+          tdIds.appendChild(document.createElement('br'));
+          tdIds.appendChild(document.createTextNode('CNPJ: ' + it.cnpj));
+          tr.appendChild(tdIds);
+
+          const tdCriterio = document.createElement('td');
+          tdCriterio.style.fontSize = '0.68rem';
+          tdCriterio.style.color = '#93c5fd';
+          tdCriterio.style.fontWeight = '600';
+          tdCriterio.textContent = it.criterio;
+          tr.appendChild(tdCriterio);
+
+          const tdCotacao = document.createElement('td');
+          tdCotacao.appendChild(document.createTextNode('R$ ' + it.cotacao.toFixed(2)));
+          tdCotacao.appendChild(criarDivTexto(it.dataCotacao + ' [orig: ' + it.cotacaoOriginalCentavos + ']', 'font-size:0.65rem;color:#94a3b8;'));
+          tr.appendChild(tdCotacao);
+
+          const tdVpa = document.createElement('td');
+          if (it.vpa !== null) {
+            tdVpa.textContent = 'R$ ' + it.vpa.toFixed(4);
+          } else {
+            const spanNull = document.createElement('span');
+            spanNull.style.color = '#fbbf24';
+            spanNull.textContent = 'null';
+            tdVpa.appendChild(spanNull);
+          }
+          tr.appendChild(tdVpa);
+
+          const tdLpa = document.createElement('td');
+          if (it.lpa !== null) {
+            tdLpa.textContent = 'R$ ' + it.lpa.toFixed(4);
+          } else {
+            const spanNull = document.createElement('span');
+            spanNull.style.color = '#64748b';
+            spanNull.textContent = 'null';
+            tdLpa.appendChild(spanNull);
+          }
+          tr.appendChild(tdLpa);
+
+          const tdDy = document.createElement('td');
+          tdDy.textContent = it.dyMes !== null ? it.dyMes.toFixed(2) + '% a.m.' : '—';
+          tr.appendChild(tdDy);
+
+          const tdPvp = document.createElement('td');
+          tdPvp.textContent = it.pvp !== null ? it.pvp.toFixed(2) + 'x' : 'DADO_INSUFICIENTE';
+          tr.appendChild(tdPvp);
+
+          const tdStatus = document.createElement('td');
+          const badge = document.createElement('span');
+          badge.className = 'badge badge-warning';
+          badge.textContent = it.status;
+          tdStatus.appendChild(badge);
+          tdStatus.appendChild(criarDivTexto(it.ressalva, 'font-size:0.65rem;color:#fde68a;margin-top:0.2rem;'));
+          tr.appendChild(tdStatus);
           tbody.appendChild(tr);
 
           const existente = mapaBib.get(it.ticker);
@@ -8086,15 +8151,36 @@
         };
 
         const rel = this.relatorioHomologacaoCC03Atual;
-        document.getElementById('bases-publicas-cards').innerHTML = `
-          <div style="background:#0b0e17;padding:0.6rem;border-radius:0.5rem;border:1px solid #1e293b;">Arquivos: <strong>${arquivosAnalisados.length}</strong></div>
-          <div style="background:#0b0e17;padding:0.6rem;border-radius:0.5rem;border:1px solid #1e293b;">Reconciliados: <strong style="color:#34d399;">${itens.length}</strong></div>
-          <div style="background:#0b0e17;padding:0.6rem;border-radius:0.5rem;border:1px solid #1e293b;">Linhas Stream: <strong style="color:#60a5fa;">${rel ? rel.metricasExecucao.totalLinhasProcessadas : 0}</strong></div>
-          <div style="background:#0b0e17;padding:0.6rem;border-radius:0.5rem;border:1px solid #1e293b;">Campos Null: <strong style="color:#fbbf24;">Preservados</strong></div>
-        `;
-        document.getElementById('bases-publicas-arquivos').innerHTML = arquivosAnalisados.map(a =>
-          `<div><strong>${a.nomeArquivo}</strong> (${a.tipoFonte}) — Compactado: ${a.tamanhoComprimidoBytes} B | Descomp. est.: ${a.tamanhoDescomprimidoEstimadoBytes} B | Método: ${a.metodoCompressao} | SHA-256: <code>${(a.hashSha256 || '').slice(0, 16)}...</code> | Registros: ${a.quantidadeRegistros}</div>`
-        ).join('');
+        const cartoesEl = document.getElementById('bases-publicas-cards');
+        cartoesEl.replaceChildren();
+        const criarCartaoResumo = (rotulo, valor, corValor) => {
+          const div = document.createElement('div');
+          div.style.cssText = 'background:#0b0e17;padding:0.6rem;border-radius:0.5rem;border:1px solid #1e293b;';
+          div.appendChild(document.createTextNode(rotulo + ' '));
+          const forte = document.createElement('strong');
+          if (corValor) forte.style.color = corValor;
+          forte.textContent = valor;
+          div.appendChild(forte);
+          return div;
+        };
+        cartoesEl.appendChild(criarCartaoResumo('Arquivos:', String(arquivosAnalisados.length)));
+        cartoesEl.appendChild(criarCartaoResumo('Reconciliados:', String(itens.length), '#34d399'));
+        cartoesEl.appendChild(criarCartaoResumo('Linhas Stream:', String(rel ? rel.metricasExecucao.totalLinhasProcessadas : 0), '#60a5fa'));
+        cartoesEl.appendChild(criarCartaoResumo('Campos Null:', 'Preservados', '#fbbf24'));
+        const arquivosEl = document.getElementById('bases-publicas-arquivos');
+        arquivosEl.replaceChildren();
+        arquivosAnalisados.forEach(a => {
+          const div = document.createElement('div');
+          const forte = document.createElement('strong');
+          forte.textContent = a.nomeArquivo;
+          div.appendChild(forte);
+          div.appendChild(document.createTextNode(' (' + a.tipoFonte + ') — Compactado: ' + a.tamanhoComprimidoBytes + ' B | Descomp. est.: ' + a.tamanhoDescomprimidoEstimadoBytes + ' B | Método: ' + a.metodoCompressao + ' | SHA-256: '));
+          const codigo = document.createElement('code');
+          codigo.textContent = (a.hashSha256 || '').slice(0, 16) + '...';
+          div.appendChild(codigo);
+          div.appendChild(document.createTextNode(' | Registros: ' + a.quantidadeRegistros));
+          arquivosEl.appendChild(div);
+        });
         document.getElementById('bases-publicas-conflitos').textContent =
           (conflitos.length > 0 ? conflitos.join(' | ') + ' | ' : '') +
           'Auditoria: Fracionários (020) e Opções (070) isolados do mercado à vista (010); CNPJ repetido de FIAGRO multi-classe mantido em pendência sem descarte silencioso.';

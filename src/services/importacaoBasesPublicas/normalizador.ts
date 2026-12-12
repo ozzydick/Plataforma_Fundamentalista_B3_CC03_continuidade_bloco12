@@ -4,6 +4,7 @@
  */
 
 import { ValorNormalizadoAuditavel } from './types';
+import { normalizarTextoNumericoPtBr } from '../validation';
 
 /**
  * Normaliza e valida CNPJ (remove pontuação e valida 14 dígitos e dígitos verificadores oficiais)
@@ -124,7 +125,10 @@ export function normalizarDataPublica(raw: unknown): { dataIso: string | null; v
 }
 
 /**
- * Faz o parse de número oriundo de CSV público (suporta ponto ou vírgula decimal, preserva null se vazio)
+ * Faz o parse de número oriundo de CSV público (formato pt-BR, preserva null se vazio)
+ * Aplica a REGRA ÚNICA pt-BR (ver normalizarTextoNumericoPtBr em services/validation):
+ * ponto = milhar, vírgula = decimal. Valores ambíguos como "1.234" (milhar ou decimal?)
+ * são REJEITADOS (null) em vez de interpretados silenciosamente com erro de 1000×.
  * Nunca converte ausência em 0!
  */
 export function parseNumeroPublico(raw: unknown): number | null {
@@ -137,23 +141,8 @@ export function parseNumeroPublico(raw: unknown): number | null {
     return null;
   }
 
-  let normalizado = s;
-  const temVirgula = s.includes(',');
-  const temPonto = s.includes('.');
-
-  if (temVirgula && temPonto) {
-    if (s.lastIndexOf(',') > s.lastIndexOf('.')) {
-      normalizado = s.replace(/\./g, '').replace(',', '.');
-    } else {
-      normalizado = s.replace(/,/g, '');
-    }
-  } else if (temVirgula && !temPonto) {
-    normalizado = s.replace(',', '.');
-  }
-
-  if (!/^-?\d+(\.\d+)?([eE][+-]?\d+)?$/.test(normalizado)) {
-    return null;
-  }
+  const normalizado = normalizarTextoNumericoPtBr(s);
+  if (normalizado === null) return null;
 
   const num = Number(normalizado);
   return Number.isFinite(num) ? num : null;
@@ -268,12 +257,49 @@ export function normalizarDividendYieldMensalCvm(params: {
 
   const modo = params.formatoFonte || 'AUTO';
   let ehFracao = false;
+  let ambiguo = false;
   if (modo === 'FRACAO_CVM') {
+    // Regra explícita e documentada: o Informe Mensal da CVM publica o
+    // Dividend Yield mensal como FRAÇÃO (ex.: 0,0094 = 0,94% a.m., conforme
+    // amostras oficiais inf_mensal_fii_2026 / inf_mensal_fiagro_202609).
     ehFracao = true;
   } else if (modo === 'PERCENTUAL') {
     ehFracao = false;
   } else {
-    ehFracao = Math.abs(numOrig) > 0 && Math.abs(numOrig) < 0.05;
+    // AUTO não adivinha a unidade pela magnitude (a heurística anterior
+    // 0 < |x| < 0,05 lia 0,05 — isto é, 5% como fração — como 0,05%,
+    // um erro de 100×). Valores |x| >= 1 só podem ser percentuais
+    // (fração mensal >= 1 seria >= 100% a.m.); valores em (0, 1) são
+    // ambíguos e são REJEITADOS (null) com alerta, nunca convertidos
+    // silenciosamente. Zero é inequívoco (0% = fração 0).
+    if (numOrig === 0) {
+      ehFracao = false;
+    } else if (Math.abs(numOrig) >= 1) {
+      ehFracao = false;
+    } else {
+      ambiguo = true;
+    }
+  }
+
+  if (ambiguo) {
+    return {
+      campo: 'dividendYieldMes',
+      valorOriginal: numOrig,
+      unidadeOriginal: 'DESCONHECIDA',
+      valorNormalizado: null,
+      unidadeNormalizada: '%',
+      fonte: params.fonte,
+      arquivoOrigem: params.arquivoOrigem || params.fonte,
+      dataReferencia: params.dataReferencia,
+      dataEntrega: params.dataEntrega ?? null,
+      dataProcessamento: agora,
+      metodologia:
+        'Dividend Yield Mensal com unidade AMBÍGUA (valor entre 0 e 1 sem formato declarado): preservado como null em vez de adivinhar a unidade pela magnitude. Informe o formato da fonte (fração CVM ou percentual).',
+      registroValidacao:
+        'VALIDADO_DY_AMBIGUO: unidade do DY mensal não pôde ser determinada; valor preservado como null.',
+      alerta:
+        'DY mensal ambíguo: o valor está entre 0 e 1 e a fonte não declarou se é fração ou percentual. Confira o formato da fonte e informe-o explicitamente.'
+    };
   }
 
   const valorPercentualMes = ehFracao ? Number((numOrig * 100).toFixed(4)) : Number(numOrig.toFixed(4));

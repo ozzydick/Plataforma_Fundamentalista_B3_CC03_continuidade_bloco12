@@ -40,6 +40,14 @@ export interface DadosAcao {
   roe?: number | null;
   margemLiquida?: number | null;
   dividaLiquidaEbitda?: number | null;
+  // Recomendações finais — extração DFC/DFP para o DCF (contas 6.01 e 6.02).
+  // Preenchidos apenas quando a DFP importada casa as contas com segurança;
+  // null = não extraído (a entrada manual do DCF continua valendo).
+  fluxoCaixaOperacional?: number | null;
+  capex?: number | null;
+  fluxoCaixaLivre?: number | null;
+  /** Origem auditável, ex.: "DFP 2025 [6.01 - ...]; [6.02.01 - ...]". */
+  fonteFluxoCaixa?: string | null;
 }
 
 export interface DadosFIITijolo {
@@ -201,6 +209,8 @@ export interface UnifiedPlatformState {
   fichasFinanceiras?: Record<string, FichaFinanceiraCompleta>;
   historicoFichas?: FichaHistoricoItem[];
   lotesImportacao?: LoteImportacao[];
+  /** Associações manuais de pendências (origem ASSOCIACAO_MANUAL). */
+  vinculosManuais?: import('../services/importacaoBasesPublicas/types').VinculoIdentidadeAtivo[];
 }
 
 export type IntegrityStatus =
@@ -225,6 +235,8 @@ export interface AppState {
   fichasFinanceiras?: Record<string, FichaFinanceiraCompleta>;
   historicoFichas?: FichaHistoricoItem[];
   lotesImportacao?: LoteImportacao[];
+  /** Associações manuais de pendências (origem ASSOCIACAO_MANUAL). */
+  vinculosManuais?: import('../services/importacaoBasesPublicas/types').VinculoIdentidadeAtivo[];
   storageAvailable: boolean;
   isMemoryOnly: boolean;
   quotaWarning: boolean;

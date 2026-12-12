@@ -18,6 +18,24 @@ import {
 import { splitCsvLineSemicolon } from './cvmDfpParser';
 import { iterarLinhasTextoIncremental } from './zipExtractor';
 
+/**
+ * CC03.3 — item médio 8: valida as colunas obrigatórias de um arquivo CVM
+ * (mesmo padrão do DFP em cvmDfpParser.ts). Cada grupo aceita qualquer um
+ * dos aliases listados; se nenhum alias do grupo estiver presente, a coluna
+ * é considerada ausente. Retorna os nomes canônicos dos grupos ausentes.
+ */
+export function validarColunasObrigatoriasCvm(
+  idxMap: Record<string, number>,
+  gruposObrigatorios: string[][]
+): string[] {
+  const ausentes: string[] = [];
+  for (const grupo of gruposObrigatorios) {
+    const presente = grupo.some((alias) => idxMap[alias.toUpperCase()] !== undefined);
+    if (!presente) ausentes.push(grupo[0]);
+  }
+  return ausentes;
+}
+
 function obterColunaFlex(
   cols: string[],
   idxMap: Record<string, number>,
@@ -122,7 +140,10 @@ export class AcumuladorCvmFiiIncremental {
         dividendYieldMes: normalizarDividendYieldMensalCvm({
           valorOriginal: null,
           fonte: fontePadrao,
-          dataReferencia
+          dataReferencia,
+          // CC03.3 — item médio 10: o Informe Mensal da CVM publica o DY
+          // como fração; o formato é declarado explicitamente, sem AUTO.
+          formatoFonte: 'FRACAO_CVM'
         }),
         totalInvestido: null,
         direitosBensImoveis: null,
@@ -166,10 +187,15 @@ export class AcumuladorCvmFiiIncremental {
 
     this.arquivosProcessados.push(nomeArquivo);
     let idxMap: Record<string, number> | null = null;
+    // CC03.3 — item médio 8: arquivo com coluna obrigatória ausente é
+    // rejeitado com erro explícito (mesmo padrão do DFP) e as linhas
+    // seguintes são ignoradas, em vez de importar tudo como null.
+    let arquivoInvalido = false;
 
     return {
       reconhecido: true,
       processarLinha: (linhaRaw: string, numeroLinha: number) => {
+        if (arquivoInvalido) return;
         const l = linhaRaw.trim();
         if (!l) return;
 
@@ -179,6 +205,34 @@ export class AcumuladorCvmFiiIncremental {
           cabecalho.forEach((col, idx) => {
             idxMap![col] = idx;
           });
+          const gruposObrigatorios: string[][] = [
+            ['CNPJ_FUNDO_CLASSE', 'CNPJ_FUNDO', 'CNPJ_CLASSE'],
+            ['DATA_REFERENCIA', 'DT_REFER'],
+            ['VERSAO'],
+            ...(ehGeral
+              ? [['NOME_FUNDO_CLASSE', 'NOME_FUNDO', 'DENOM_SOCIAL']]
+              : ehComplemento
+                ? [
+                    ['PATRIMONIO_LIQUIDO', 'VL_PATRIM_LIQ'],
+                    ['QUANTIDADE_COTAS_EMITIDAS', 'COTAS_EMITIDAS', 'QTD_COTAS_EMITIDAS'],
+                    ['VALOR_PATRIMONIAL_COTAS', 'VL_PATRIM_COTA', 'VPA'],
+                    // CC03.3 — item médio 8: Total_Numero_Cotistas NÃO é
+                    // obrigatório — é estatística informativa; o registro
+                    // continua válido sem ele (o parser preserva null).
+                    ['DIVIDEND_YIELD_MES', 'DY_MES', 'RENTABILIDADE_DIVIDEND_YIELD_MES']
+                  ]
+                : [
+                    ['TOTAL_INVESTIDO', 'TOTAL_ATIVO'],
+                    ['TOTAL_PASSIVO']
+                  ])
+          ];
+          const faltantes = validarColunasObrigatoriasCvm(idxMap, gruposObrigatorios);
+          if (faltantes.length > 0) {
+            this.erros.push(
+              `Arquivo ${nomeArquivo}: colunas obrigatórias CVM FII ausentes (${faltantes.join(', ')}).`
+            );
+            arquivoInvalido = true;
+          }
           return;
         }
 
@@ -314,7 +368,9 @@ export class AcumuladorCvmFiiIncremental {
             fonte: fonteDesc,
             arquivoOrigem: nomeArquivo,
             dataReferencia: reg.dataReferencia,
-            dataEntrega: reg.dataEntrega
+            dataEntrega: reg.dataEntrega,
+            // CC03.3 — item médio 10: DY do Informe Mensal CVM é fração.
+            formatoFonte: 'FRACAO_CVM'
           });
         } else if (ehAtivoPassivo) {
           this.totalRegistrosAtivoPassivo++;

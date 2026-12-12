@@ -17,6 +17,7 @@ import {
   parseNumeroPublico
 } from './normalizador';
 import { splitCsvLineSemicolon } from './cvmDfpParser';
+import { validarColunasObrigatoriasCvm } from './cvmFiiParser';
 import { iterarLinhasTextoIncremental } from './zipExtractor';
 
 function obterColunaFiagro(
@@ -92,10 +93,15 @@ export class AcumuladorCvmFiagroIncremental {
 
     this.arquivosProcessados.push(nomeArquivo);
     let idxMap: Record<string, number> | null = null;
+    // CC03.3 — item médio 8: arquivo com coluna obrigatória ausente é
+    // rejeitado com erro explícito (mesmo padrão do DFP) e as linhas
+    // seguintes são ignoradas, em vez de importar tudo como null.
+    let arquivoInvalido = false;
 
     return {
       reconhecido: true,
       processarLinha: (linhaRaw: string, numeroLinha: number) => {
+        if (arquivoInvalido) return;
         const l = linhaRaw.trim();
         if (!l) return;
 
@@ -105,6 +111,36 @@ export class AcumuladorCvmFiagroIncremental {
           cabecalho.forEach((col, idx) => {
             idxMap![col] = idx;
           });
+          const gruposObrigatorios: string[][] = [
+            ['CNPJ_CLASSE', 'CNPJ_FUNDO_CLASSE', 'CNPJ_FUNDO'],
+            ['DATA_REFERENCIA', 'DT_REFER'],
+            ['VERSAO'],
+            ...(ehSubclasse
+              ? [
+                  ['NOME_SUBCLASSE', 'DENOM_SUBCLASSE', 'SUBCLASSE', 'NOME_CLASSE'],
+                  ['QUANTIDADE_COTAS_EMITIDAS', 'COTAS_EMITIDAS'],
+                  ['VALOR_PATRIMONIAL_COTAS', 'VL_PATRIM_COTA', 'VPA']
+                  // CC03.3 — item médio 8: Patrimonio_Liquido NÃO é
+                  // obrigatório na subclasse — o registro continua válido
+                  // sem ele (o parser preserva null).
+                ]
+              : [
+                  ['NOME_CLASSE', 'NOME_FUNDO_CLASSE', 'NOME_FUNDO', 'DENOM_SOCIAL'],
+                  ['PATRIMONIO_LIQUIDO', 'VL_PATRIM_LIQ'],
+                  ['QUANTIDADE_COTAS_EMITIDAS', 'COTAS_EMITIDAS'],
+                  ['VALOR_PATRIMONIAL_COTAS', 'VL_PATRIM_COTA', 'VPA'],
+                  // CC03.3 — item médio 8: Total_Numero_Cotistas NÃO é
+                  // obrigatório — é estatística informativa (ver FII).
+                  ['DIVIDEND_YIELD_MES', 'DY_MES', 'RENTABILIDADE_DIVIDEND_YIELD_MES']
+                ])
+          ];
+          const faltantes = validarColunasObrigatoriasCvm(idxMap, gruposObrigatorios);
+          if (faltantes.length > 0) {
+            this.erros.push(
+              `Arquivo ${nomeArquivo}: colunas obrigatórias CVM FIAGRO ausentes (${faltantes.join(', ')}).`
+            );
+            arquivoInvalido = true;
+          }
           return;
         }
 
@@ -266,7 +302,9 @@ export class AcumuladorCvmFiagroIncremental {
               fonte: fonteDesc,
               arquivoOrigem: nomeArquivo,
               dataReferencia: dataNorm.dataIso,
-              dataEntrega: dataEntregaFinal
+              dataEntrega: dataEntregaFinal,
+              // CC03.3 — item médio 10: DY do Informe Mensal CVM é fração.
+              formatoFonte: 'FRACAO_CVM'
             }),
             creditosAgronegocioCra: parseNumeroPublico(
               obterColunaFiagro(cols, idxMap, [

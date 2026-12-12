@@ -118,6 +118,31 @@ export function parseLinhaCotahist01(
     };
   }
 
+  // CORREÇÃO CC03.2 — item crítico 4 (sanidade de preços): abertura, média e
+  // fechamento devem estar dentro do intervalo [mínima, máxima] do pregão.
+  // PREOFC/PREOFV ficam fora da checagem porque podem ser zero (sem oferta).
+  // Uma linha que viole essa invariante indica arquivo corrompido ou layout
+  // deslocado — ela é rejeitada com erro explícito, nunca importada em silêncio.
+  if (preAbe > 0 && preMax > 0 && preMin > 0 && preMed > 0 && preUlt > 0) {
+    if (preMin > preMax) {
+      return {
+        erro: `Linha ${numeroLinha} (${ticker}): PREMIN (${preMin}) maior que PREMAX (${preMax}) — preços inconsistentes.`
+      };
+    }
+    const precosNoIntervalo: Array<[string, number]> = [
+      ['PREABE', preAbe],
+      ['PREMED', preMed],
+      ['PREULT', preUlt]
+    ];
+    for (const [rotulo, valor] of precosNoIntervalo) {
+      if (valor < preMin || valor > preMax) {
+        return {
+          erro: `Linha ${numeroLinha} (${ticker}): ${rotulo} (${valor}) fora do intervalo [PREMIN ${preMin}, PREMAX ${preMax}] — preços inconsistentes.`
+        };
+      }
+    }
+  }
+
   const totNeg = converterInteiroPosicionalB3(raw.slice(147, 152)) ?? 0;
   const quaTot = converterInteiroPosicionalB3(raw.slice(152, 170)) ?? 0;
   const volTot = converterPrecoPosicionalB3(raw.slice(170, 188), 1) ?? 0;
@@ -190,7 +215,13 @@ export class AcumuladorCotahistB3Incremental {
   public tipoFonte: 'B3_COTAHIST_DIARIO' | 'B3_COTAHIST_ANUAL';
   public nomeArquivo: string;
   public headerNomeArquivo?: string;
+  public headerEncontrado = false;
   public dataGeracaoHeader?: string;
+  public trailerEncontrado = false;
+  public trailerNomeArquivo?: string;
+  public trailerDataGeracao?: string;
+  public trailerTotalRegistros: number | null = null;
+  public trailerConsistente = false;
   public totalLinhasLidas = 0;
   public totalRegistrosTipo01 = 0;
   public totalRegistrosMercadoVista = 0;
@@ -199,10 +230,39 @@ export class AcumuladorCotahistB3Incremental {
   public registros: RegistroCotahistB3[] = [];
   public ultimoRegistroPorTicker: Record<string, RegistroCotahistB3> = {};
   public registrosPregaoReferencia: Record<string, RegistroCotahistB3> = {};
+  /**
+   * CC03.3 — item médio 12: registros por data de pregão, para a
+   * conferência diário↔anual generalizada (qualquer data comum, não só
+   * 2026-10-30). Mantém a data de referência fixada + as 31 datas mais
+   * recentes, para não acumular o arquivo anual inteiro em memória.
+   */
+  public registrosPregaoPorData: Record<string, Record<string, RegistroCotahistB3>> = {};
   public historicoPorTicker: Record<string, RegistroCotahistB3[]> = {};
   public datasEncontradas = new Set<string>();
   public erros: string[] = [];
   public avisos: string[] = [];
+  /**
+   * CC03.3 — item médio 14: contadores NÃO capados. A lista exibida é
+   * limitada a 200 entradas, mas o total real é preservado aqui, para que
+   * `registrosRejeitados` e os gates de qualidade não subestimem os erros.
+   */
+  public totalErros = 0;
+  public totalAvisos = 0;
+
+  /**
+   * CC03.3 — item médio 14: registra um erro contando-o sempre; a lista
+   * exibida é capada em 200 entradas, mas o total real fica em totalErros.
+   */
+  private registrarErro(mensagem: string): void {
+    this.totalErros++;
+    if (this.erros.length < 200) this.erros.push(mensagem);
+  }
+
+  /** CC03.3 — item médio 14: mesmo padrão de registrarErro, para avisos. */
+  private registrarAviso(mensagem: string): void {
+    this.totalAvisos++;
+    if (this.avisos.length < 200) this.avisos.push(mensagem);
+  }
 
   private ultimaChavePregao: string | null = null;
   private limiteMemoriaBytes: number;
@@ -253,8 +313,23 @@ export class AcumuladorCotahistB3Incremental {
     const tipReg = semCr.slice(0, 2);
 
     if (tipReg === '00') {
+      // CORREÇÃO CC03.2 — item crítico 4: o header passa a ser validado (antes era
+      // extraído e nunca conferido). Nome interno vazio, sem "COTAHIST" ou data de
+      // geração inválida indicam arquivo corrompido ou de outro layout.
+      if (this.headerEncontrado) {
+        this.registrarErro(`Linha ${this.numeroLinhaGlobal}: segundo registro header ("00") encontrado — arquivo COTAHIST inválido.`);
+        return;
+      }
+      this.headerEncontrado = true;
       this.headerNomeArquivo = semCr.slice(2, 15).trim();
       this.dataGeracaoHeader = semCr.slice(23, 31).trim();
+      if (!this.headerNomeArquivo || !this.headerNomeArquivo.toUpperCase().includes('COTAHIST')) {
+        this.registrarErro(`Linha ${this.numeroLinhaGlobal}: header ("00") com nome interno inválido ("${this.headerNomeArquivo || ''}") — esperado nome COTAHIST.`);
+      }
+      const dataHeaderNorm = normalizarDataPublica(this.dataGeracaoHeader);
+      if (!dataHeaderNorm.valida) {
+        this.registrarErro(`Linha ${this.numeroLinhaGlobal}: header ("00") com data de geração inválida ("${this.dataGeracaoHeader || ''}").`);
+      }
       if (this.headerNomeArquivo.toUpperCase().includes('COTAHIST.A')) {
         this.tipoFonte = 'B3_COTAHIST_ANUAL';
       }
@@ -262,13 +337,43 @@ export class AcumuladorCotahistB3Incremental {
     }
 
     if (tipReg === '99') {
+      // CORREÇÃO CC03.2 — item crítico 4: o trailer (registro "99") passa a ser
+      // lido e validado (antes era descartado). O total de registros do trailer
+      // é conferido em finalizar() contra as linhas efetivamente lidas: arquivo
+      // truncado ou com contagem divergente é REJEITADO, nunca importado como
+      // completo. Layout do trailer B3: 99 + nome (pos 2-15) + "BOVESPA " +
+      // data de geração (pos 23-31) + total de registros (pos 31-42, 11 dígitos).
+      if (this.trailerEncontrado) {
+        this.registrarErro(`Linha ${this.numeroLinhaGlobal}: segundo registro trailer ("99") encontrado — arquivo COTAHIST inválido.`);
+        return;
+      }
+      this.trailerEncontrado = true;
+      if (semCr.length < 42) {
+        this.registrarErro(`Linha ${this.numeroLinhaGlobal}: trailer ("99") truncado (${semCr.length} caracteres; esperado mínimo de 42).`);
+        return;
+      }
+      this.trailerNomeArquivo = semCr.slice(2, 15).trim();
+      this.trailerDataGeracao = semCr.slice(23, 31).trim();
+      const totalStr = semCr.slice(31, 42).trim();
+      if (!/^\d+$/.test(totalStr)) {
+        this.registrarErro(`Linha ${this.numeroLinhaGlobal}: trailer ("99") com total de registros inválido ("${totalStr}").`);
+        this.trailerTotalRegistros = null;
+      } else {
+        this.trailerTotalRegistros = Number(totalStr);
+      }
+      if (this.headerEncontrado) {
+        if (this.trailerNomeArquivo !== this.headerNomeArquivo) {
+          this.registrarErro(`Trailer ("99") com nome interno ("${this.trailerNomeArquivo}") divergente do header ("${this.headerNomeArquivo}").`);
+        }
+        if (this.trailerDataGeracao !== this.dataGeracaoHeader) {
+          this.registrarErro(`Trailer ("99") com data de geração ("${this.trailerDataGeracao}") divergente do header ("${this.dataGeracaoHeader}").`);
+        }
+      }
       return;
     }
 
     if (tipReg !== '01') {
-      if (this.erros.length < 200) {
-        this.erros.push(`Linha ${this.numeroLinhaGlobal}: TIPREG desconhecido ("${tipReg}").`);
-      }
+      this.registrarErro(`Linha ${this.numeroLinhaGlobal}: TIPREG desconhecido ("${tipReg}").`);
       return;
     }
 
@@ -283,9 +388,7 @@ export class AcumuladorCotahistB3Incremental {
 
     const resLinha = parseLinhaCotahist01(semCr, this.numeroLinhaGlobal);
     if (resLinha.erro) {
-      if (this.erros.length < 200) {
-        this.erros.push(resLinha.erro);
-      }
+      this.registrarErro(resLinha.erro);
       return;
     }
     if (!resLinha.registro) return;
@@ -294,8 +397,8 @@ export class AcumuladorCotahistB3Incremental {
 
     if (!reg.mercadoVistaPadrao) {
       this.totalIgnoradosFracionarioOpcoes++;
-      if (this.incluirMercadosNaoVistaNaLista && this.avisos.length < 200) {
-        this.avisos.push(
+      if (this.incluirMercadosNaoVistaNaLista) {
+        this.registrarAviso(
           `Linha ${this.numeroLinhaGlobal} (${reg.ticker}): mercado não-vista (TPMERC=${reg.tpMerc}, CODBDI=${reg.codBdi}) isolado do mercado à vista padrão.`
         );
       }
@@ -310,11 +413,9 @@ export class AcumuladorCotahistB3Incremental {
     // consecutiva como proteção adicional sem criar um índice crescente em memória.
     if (chaveUnica === this.ultimaChavePregao) {
       this.totalDuplicidadesDescartadas++;
-      if (this.avisos.length < 200) {
-        this.avisos.push(
+      this.registrarAviso(
           `Pregão duplicado descartado para ${reg.ticker} em ${reg.dataPregaoIso} (linha ${this.numeroLinhaGlobal}).`
         );
-      }
       return;
     }
     this.ultimaChavePregao = chaveUnica;
@@ -325,6 +426,7 @@ export class AcumuladorCotahistB3Incremental {
     if (reg.dataPregaoIso === this.dataPregaoConferencia) {
       this.registrosPregaoReferencia[reg.ticker] = reg;
     }
+    this.registrarPregaoPorData(reg);
 
     const anterior = this.ultimoRegistroPorTicker[reg.ticker];
     if (!anterior || reg.dataPregaoIso >= anterior.dataPregaoIso) {
@@ -340,7 +442,50 @@ export class AcumuladorCotahistB3Incremental {
     }
   }
 
+  /**
+   * CC03.3 — item médio 12: registra o pregão no mapa por data, mantendo
+   * a data de referência fixada + as 31 datas mais recentes (limite 32).
+   * Datas mais antigas que tudo que já está no mapa são descartadas, pois
+   * a conferência diário↔anual só faz sentido para datas presentes nos
+   * dois arquivos (o diário cobre datas recentes).
+   */
+  private registrarPregaoPorData(reg: RegistroCotahistB3): void {
+    const data = reg.dataPregaoIso;
+    if (this.registrosPregaoPorData[data]) {
+      this.registrosPregaoPorData[data][reg.ticker] = reg;
+      return;
+    }
+    const LIMITE_DATAS = 32;
+    const datas = Object.keys(this.registrosPregaoPorData);
+    if (datas.length >= LIMITE_DATAS) {
+      const descartaveis = datas.filter((d) => d !== this.dataPregaoConferencia).sort();
+      const maisAntiga = descartaveis[0];
+      if (!maisAntiga || maisAntiga >= data) return;
+      delete this.registrosPregaoPorData[maisAntiga];
+    }
+    this.registrosPregaoPorData[data] = { [reg.ticker]: reg };
+  }
+
   finalizar(): ResultadoParseB3Cotahist {
+    // CORREÇÃO CC03.2 — item crítico 4: validação de integridade do arquivo.
+    // Trailer ausente ou com contagem divergente do número de linhas lidas indica
+    // arquivo truncado/corrompido e REJEITA o parse (valido=false) com erro explícito.
+    // O total do trailer inclui header + registros "01" + o próprio trailer.
+    if (!this.headerEncontrado) {
+      this.registrarErro('Header (registro "00") ausente: não foi possível confirmar a origem do arquivo COTAHIST.');
+    }
+    if (!this.trailerEncontrado) {
+      this.registrarErro('Trailer (registro "99") ausente: não foi possível confirmar a integridade do arquivo COTAHIST; arquivo possivelmente truncado.');
+      this.trailerConsistente = false;
+    } else if (this.trailerTotalRegistros === null) {
+      this.trailerConsistente = false;
+    } else if (this.trailerTotalRegistros !== this.totalLinhasLidas) {
+      this.registrarErro(`Trailer (registro "99") divergente: total informado ${this.trailerTotalRegistros} registro(s), mas ${this.totalLinhasLidas} linha(s) foram lidas; arquivo possivelmente truncado ou corrompido.`);
+      this.trailerConsistente = false;
+    } else {
+      this.trailerConsistente = this.totalErros === 0;
+    }
+
     if (this.acumularTodosRegistros) {
       for (const tick of Object.keys(this.historicoPorTicker)) {
         this.historicoPorTicker[tick].sort((a, b) =>
@@ -350,11 +495,17 @@ export class AcumuladorCotahistB3Incremental {
     }
 
     return {
-      valido: this.totalRegistrosMercadoVista > 0 && this.erros.length === 0,
+      valido: this.totalRegistrosMercadoVista > 0 && this.totalErros === 0,
       tipoFonte: this.tipoFonte,
       nomeArquivo: this.nomeArquivo,
       headerNomeArquivo: this.headerNomeArquivo,
+      headerEncontrado: this.headerEncontrado,
       dataGeracaoHeader: this.dataGeracaoHeader,
+      trailerEncontrado: this.trailerEncontrado,
+      trailerNomeArquivo: this.trailerNomeArquivo,
+      trailerDataGeracao: this.trailerDataGeracao,
+      trailerTotalRegistros: this.trailerTotalRegistros,
+      trailerConsistente: this.trailerConsistente,
       totalLinhasLidas: this.totalLinhasLidas,
       totalRegistrosTipo01: this.totalRegistrosTipo01,
       totalRegistrosMercadoVista: this.totalRegistrosMercadoVista,
@@ -364,9 +515,14 @@ export class AcumuladorCotahistB3Incremental {
       registros: this.registros,
       ultimoRegistroPorTicker: this.ultimoRegistroPorTicker,
       registrosPregaoReferencia: this.registrosPregaoReferencia,
+      /** CC03.3 — item médio 12: mapa por data para a conferência generalizada. */
+      registrosPregaoPorData: this.registrosPregaoPorData,
       historicoPorTicker: this.historicoPorTicker,
       erros: this.erros,
-      avisos: this.avisos
+      avisos: this.avisos,
+      /** CC03.3 — item médio 14: totais reais, sem o teto de 200 da lista. */
+      totalErros: this.totalErros,
+      totalAvisos: this.totalAvisos
     };
   }
 }

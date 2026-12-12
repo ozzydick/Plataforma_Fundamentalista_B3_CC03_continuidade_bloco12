@@ -97,8 +97,85 @@ export function normalizeTicker(ticker: unknown): string | null {
 }
 
 /**
+ * REGRA ÚNICA DE FORMATO NUMÉRICO — pt-BR (CC03.2, item crítico 2)
+ *
+ * Existe UMA única interpretação de texto numérico em toda a plataforma:
+ *   - vírgula (,) = separador DECIMAL
+ *   - ponto (.) = separador de MILHAR
+ *
+ * Formatos ACEITOS:
+ *   "1.234,56" -> 1234.56 | "1234,56" -> 1234.56 | "1,234" -> 1.234
+ *   "1.234.567,89" -> 1234567.89 | "1.234.567" -> 1234567 | "1234" -> 1234
+ *   "25.50", "1.5", "6.3200" e "0.0094" -> 25.5, 1.5, 6.32 e 0.0094 (ponto decimal com
+ *   1, 2 ou 4+ dígitos NÃO é ambíguo: grupos de milhar pt-BR têm sempre 3 dígitos)
+ *
+ * Formatos REJEITADOS (retorna null — nunca interpretar silenciosamente):
+ *   "1.234" e "12.345": ponto seguido de exatamente 3 dígitos, sem vírgula — pode ser
+ *   1,234 (decimal) ou 1.234 (milhar pt-BR). Interpretar erra o valor por 1000×.
+ *   "1,234.56": formato internacional (vírgula de milhar + ponto decimal) — fora da regra.
+ *   "1.234.56": agrupamento de milhar inválido (último grupo com 2 dígitos).
+ *
+ * Quando um valor é rejeitado, o chamador deve tratá-lo como dado inválido/ausente
+ * (nunca como zero) e, quando houver interface com o usuário, informar o formato
+ * esperado: "Use o formato brasileiro: 1.234,56".
+ *
+ * Retorna a representação canônica com ponto decimal (ex.: "1234.56") ou null.
+ */
+export function normalizarTextoNumericoPtBr(texto: string): string | null {
+  const limpo = texto.trim();
+  if (limpo === '') return null;
+
+  const contagemVirgulas = (limpo.match(/,/g) || []).length;
+  const contagemPontos = (limpo.match(/\./g) || []).length;
+
+  // Ambos os separadores: só o padrão pt-BR (milhar com ponto + decimal com vírgula).
+  if (contagemVirgulas > 0 && contagemPontos > 0) {
+    if (/^-?\d{1,3}(\.\d{3})+,\d+$/.test(limpo)) {
+      return limpo.replace(/\./g, '').replace(',', '.');
+    }
+    return null;
+  }
+
+  // Só vírgula: uma única vírgula decimal.
+  if (contagemVirgulas > 0) {
+    if (contagemVirgulas === 1 && /^-?\d+,\d+$/.test(limpo)) {
+      return limpo.replace(',', '.');
+    }
+    return null;
+  }
+
+  // Só ponto:
+  if (contagemPontos > 0) {
+    // Vários pontos: só agrupamento de milhar pt-BR válido (grupos de 3 dígitos).
+    if (contagemPontos > 1) {
+      if (/^-?\d{1,3}(\.\d{3})+$/.test(limpo)) {
+        return limpo.replace(/\./g, '');
+      }
+      return null;
+    }
+    // Um único ponto com exatamente 3 dígitos ("1.234", "12.345") é AMBÍGUO:
+    // pode ser decimal (1,234) ou milhar pt-BR (1234). Rejeitar, nunca adivinhar.
+    // Qualquer outra quantidade de dígitos (1, 2 ou 4+, ex.: "25.50", "6.3200",
+    // "0.0094") NÃO pode ser milhar pt-BR — grupos de milhar têm sempre 3 dígitos
+    // — então é decimal sem ambiguidade.
+    if (/^-?\d+\.\d{3}$/.test(limpo)) {
+      return null;
+    }
+    if (/^-?\d+\.\d+$/.test(limpo)) {
+      return limpo;
+    }
+    return null;
+  }
+
+  // Só dígitos.
+  if (/^-?\d+$/.test(limpo)) return limpo;
+  return null;
+}
+
+/**
  * Parsing numérico estrito (rejeita NaN, Infinity, '25abc', strings parcialmente numéricas)
- * Trata vírgula e ponto decimal (ex: '25,50' -> 25.5)
+ * Aplica a REGRA ÚNICA pt-BR (ver normalizarTextoNumericoPtBr): "1.234" e "12.345" são
+ * ambíguos e retornam null — o chamador deve informar o formato esperado ao usuário.
  */
 export function parseStrictNumber(val: unknown, permitirNegativo = false): number | null {
   if (val === null || val === undefined) return null;
@@ -110,31 +187,8 @@ export function parseStrictNumber(val: unknown, permitirNegativo = false): numbe
   }
 
   if (typeof val === 'string') {
-    const limpo = val.trim();
-    if (limpo === '') return null;
-
-    let normalizado = limpo;
-    const contagemVirgulas = (limpo.match(/,/g) || []).length;
-    const contagemPontos = (limpo.match(/\./g) || []).length;
-
-    if (contagemVirgulas === 1 && contagemPontos === 0) {
-      normalizado = limpo.replace(',', '.');
-    } else if (contagemVirgulas > 0 && contagemPontos > 0) {
-      const regexBR = /^-?\d{1,3}(\.\d{3})+(,\d+)?$/;
-      const regexUS = /^-?\d{1,3}(,\d{3})+(\.\d+)?$/;
-      if (regexBR.test(limpo)) {
-        normalizado = limpo.replace(/\./g, '').replace(',', '.');
-      } else if (regexUS.test(limpo)) {
-        normalizado = limpo.replace(/,/g, '');
-      } else {
-        return null;
-      }
-    } else if (contagemVirgulas > 1 || contagemPontos > 1) {
-      return null;
-    }
-
-    const regexEstrito = permitirNegativo ? /^-?\d+(\.\d+)?$/ : /^\d+(\.\d+)?$/;
-    if (!regexEstrito.test(normalizado)) return null;
+    const normalizado = normalizarTextoNumericoPtBr(val);
+    if (normalizado === null) return null;
 
     const num = Number(normalizado);
     if (isNaN(num) || !isFinite(num)) return null;
@@ -769,7 +823,9 @@ export function validateBackupContent(raw: any): BackupValidationResult {
   if (raw.schemaVersion !== undefined || raw.version === undefined || typeof raw.version !== 'string' || !VERSOES_HOMOLOGADAS.includes(raw.version)) {
     return {
       valido: false,
-      erro: 'Cabeçalho incompatível. Informe exclusivamente "version" com uma versão homologada; "schemaVersion" não é aceito no backup.',
+      // CC03.3 — item médio 13: a mensagem agora diz explicitamente que a
+      // versão é desconhecida ou não homologada (antes, só "incompatível").
+      erro: 'Cabeçalho incompatível: versão desconhecida ou não homologada. Informe exclusivamente "version" com uma versão homologada; "schemaVersion" não é aceito no backup.',
       totalLidosBiblioteca: 0,
       totalLidosCarteira: 0,
       ativosInvalidos: ['Contrato de versão ausente, duplicado ou incompatível'],
@@ -795,7 +851,9 @@ export function validateBackupContent(raw: any): BackupValidationResult {
   if (!dataValida) {
     return {
       valido: false,
-      erro: 'Data de exportação ausente ou inválida. Formato obrigatório: YYYY-MM-DDTHH:mm:ss.sssZ.',
+      // CC03.3 — item médio 13: a mensagem agora cita o padrão ISO 8601
+      // pelo nome, para o usuário saber qual formato usar.
+      erro: 'Data de exportação ausente ou inválida. Formato obrigatório: ISO 8601 (YYYY-MM-DDTHH:mm:ss.sssZ).',
       totalLidosBiblioteca: 0,
       totalLidosCarteira: 0,
       ativosInvalidos: [`Data de exportação inválida: "${rawExportedAt}"`],
@@ -952,8 +1010,9 @@ export function validateBackupContent(raw: any): BackupValidationResult {
 }
 
 /**
- * Remove símbolos de moeda (R$), percentual (%) e espaços extras antes do parsing numérico
- * Suporta formatos numéricos brasileiros (1.234,56) e internacionais (1,234.56).
+ * Remove símbolos de moeda (R$), percentual (%) e espaços extras antes do parsing numérico.
+ * Aplica a REGRA ÚNICA pt-BR (ver normalizarTextoNumericoPtBr): "1.234" e "12.345" são
+ * ambíguos e retornam null; o formato internacional "1,234.56" também é rejeitado.
  */
 export function limparValorNumericoImportacao(val: unknown, permitirNegativo = false): number | null {
   if (val === null || val === undefined) return null;
@@ -983,24 +1042,12 @@ export function limparValorNumericoImportacao(val: unknown, permitirNegativo = f
       return null;
     }
 
-    const temVirgula = limpo.includes(',');
-    const temPonto = limpo.includes('.');
+    // REGRA ÚNICA pt-BR (CC03.2, item crítico 2): valores ambíguos como "1.234"
+    // são rejeitados (null) em vez de interpretados silenciosamente.
+    const normalizado = normalizarTextoNumericoPtBr(limpo);
+    if (normalizado === null) return null;
 
-    if (temVirgula && temPonto) {
-      const posVirgula = limpo.lastIndexOf(',');
-      const posPonto = limpo.lastIndexOf('.');
-      if (posVirgula > posPonto) {
-        // Formato brasileiro: 1.234,56
-        limpo = limpo.replace(/\./g, '').replace(',', '.');
-      } else {
-        // Formato internacional: 1,234.56
-        limpo = limpo.replace(/,/g, '');
-      }
-    } else if (temVirgula) {
-      limpo = limpo.replace(',', '.');
-    }
-
-    const num = Number(limpo);
+    const num = Number(normalizado);
     if (isNaN(num) || !isFinite(num)) return null;
     if (!permitirNegativo && num < 0) return null;
     return num;

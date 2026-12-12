@@ -1,0 +1,120 @@
+@import "tailwindcss";
+
+/*
+ * Estrutura premium — tokens semânticos de cor (CC03.4)
+ *
+ * Um conjunto pequeno e fixo: a mesma cor tem sempre o mesmo significado em
+ * todo o sistema. A cor NUNCA é a única forma de entender — todo estado
+ * colorido vem acompanhado de texto/rótulo e número.
+ *
+ *   Verde    (ok)      — favorável / aprovado / abaixo do valor justo
+ *   Âmbar    (atenção) — atenção / ressalva / dado incompleto ou duvidoso
+ *   Vermelho (ruim)    — desfavorável / rejeitado / bloqueado / acima do valor justo
+ *   Azul     (info)    — informação / dado de referência
+ *   Cinza    (neutro)  — neutro / sem avaliação / sem dados
+ *
+ * O aplicativo usa apenas o tema escuro (fundo #0b0e17); os tons de texto
+ * abaixo foram escolhidos para contraste legível sobre esse fundo e sobre os
+ * fundos tingidos dos selos.
+ */
+@theme {
+  --color-sinal-ok: #34d399;
+  --color-sinal-ok-texto: #6ee7b7;
+  --color-sinal-ok-fundo: #022c22;
+  --color-sinal-ok-borda: #065f46;
+  --color-sinal-atencao: #fbbf24;
+  --color-sinal-atencao-texto: #fcd34d;
+  --color-sinal-atencao-fundo: #451a03;
+  --color-sinal-atencao-borda: #92400e;
+  --color-sinal-ruim: #fb7185;
+  --color-sinal-ruim-texto: #fda4af;
+  --color-sinal-ruim-fundo: #4c0519;
+  --color-sinal-ruim-borda: #9f1239;
+  --color-sinal-info: #60a5fa;
+  --color-sinal-info-texto: #93c5fd;
+  --color-sinal-info-fundo: #172554;
+  --color-sinal-info-borda: #1e40af;
+  --color-sinal-neutro: #94a3b8;
+  --color-sinal-neutro-texto: #cbd5e1;
+  --color-sinal-neutro-fundo: #1e293b;
+  --color-sinal-neutro-borda: #475569;
+}
+
+@layer components {
+  /* Cartão padrão e campo de formulário — classes usadas em todo o App.tsx. */
+  .card-bg {
+    background-color: #121824;
+  }
+
+  .input-custom {
+    background-color: #0b0e17;
+    border: 1px solid #334155;
+    color: #f8fafc;
+  }
+
+  .input-custom::placeholder {
+    color: #64748b;
+  }
+
+  .input-custom:focus {
+    outline: 2px solid #3b82f6;
+    outline-offset: 1px;
+    border-color: #3b82f6;
+  }
+
+  /* Remove a barra de rolagem visível da navegação de abas. */
+  .scrollbar-none {
+    scrollbar-width: none;
+  }
+
+  .scrollbar-none::-webkit-scrollbar {
+    display: none;
+  }
+
+  /*
+   * Selo semântico — rótulo pequeno com cor + texto. Usado para margens de
+   * segurança, status de importação e estados de dados. A cor acompanha o
+   * texto; nunca aparece sozinha.
+   */
+  .selo-sinal {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    padding: 0.125rem 0.5rem;
+    border-radius: 9999px;
+    font-size: 10px;
+    font-weight: 700;
+    line-height: 1.5;
+    border: 1px solid transparent;
+  }
+
+  .selo-sinal-ok {
+    background-color: var(--color-sinal-ok-fundo);
+    color: var(--color-sinal-ok-texto);
+    border-color: var(--color-sinal-ok-borda);
+  }
+
+  .selo-sinal-atencao {
+    background-color: var(--color-sinal-atencao-fundo);
+    color: var(--color-sinal-atencao-texto);
+    border-color: var(--color-sinal-atencao-borda);
+  }
+
+  .selo-sinal-ruim {
+    background-color: var(--color-sinal-ruim-fundo);
+    color: var(--color-sinal-ruim-texto);
+    border-color: var(--color-sinal-ruim-borda);
+  }
+
+  .selo-sinal-info {
+    background-color: var(--color-sinal-info-fundo);
+    color: var(--color-sinal-info-texto);
+    border-color: var(--color-sinal-info-borda);
+  }
+
+  .selo-sinal-neutro {
+    background-color: var(--color-sinal-neutro-fundo);
+    color: var(--color-sinal-neutro-texto);
+    border-color: var(--color-sinal-neutro-borda);
+  }
+}

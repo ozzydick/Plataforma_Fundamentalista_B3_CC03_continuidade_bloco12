@@ -1,0 +1,62 @@
+# Deploy da Plataforma Fundamentalista B3 no GitHub Pages
+#
+# Publica o build do Vite (dist/) em https://ozzydick.github.io/Plataforma_Fundamentalista_B3_CC03_continuidade_bloco12/
+# a cada push na main. O Pages precisa estar habilitado em
+# Settings -> Pages -> Source "GitHub Actions" (configuração manual, uma vez só).
+
+name: Deploy GitHub Pages
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths:
+      - 'src/**'
+      - 'public/**'
+      - 'package.json'
+      - 'bun.lock'
+      - 'vite.config.ts'
+      - 'index.html'
+      - '.github/workflows/deploy-pages.yml'
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+
+      - name: Install locked dependencies
+        run: bun install --frozen-lockfile
+
+      - name: TypeScript check
+        run: bun run lint
+
+      - name: Build Vite application (base do GitHub Pages)
+        run: bunx vite build --base=/Plataforma_Fundamentalista_B3_CC03_continuidade_bloco12/
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
